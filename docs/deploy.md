@@ -269,7 +269,7 @@ aws s3 sync ./data/artifacts s3://my-artifacts        # or: rclone sync, for R2/
 
 Works on Coolify, CapRover, Dokploy, Railway, and similar: expose port `3000`, mount a volume at `/data`, set the two env vars. A health endpoint exists at `GET /healthz`.
 
-Note for Coolify specifically: the `node:22-slim` image has no `curl`/`wget`, so leave Coolify's container healthcheck **disabled** — enabling it marks the container unhealthy and blocks routing. Use `/healthz` from an external monitor instead.
+Note for Coolify specifically: the image declares its own Docker `HEALTHCHECK` on `/healthz`, probed with Node because `node:22-slim` has no `curl`/`wget`. Leave the healthcheck in Coolify's UI **disabled**: that one runs `curl` or `wget` inside the container, finds neither, and marks the container unhealthy.
 
 ## Deployment rule (security)
 

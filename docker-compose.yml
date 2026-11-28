@@ -13,8 +13,7 @@ services:
     volumes:
       - artifacts-data:/data
     restart: unless-stopped
-    # No healthcheck: node:22-slim ships without curl/wget.
-    # Point external monitoring at GET /healthz instead.
+    # Health: the image declares a HEALTHCHECK on GET /healthz (probed with Node).
 
 volumes:
   artifacts-data:

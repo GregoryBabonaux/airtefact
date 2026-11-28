@@ -68,9 +68,9 @@ Add a second resource for this app:
   `ghcr.io/anvilnine/artifacts:latest`.
 - **Port:** `3000`. Point a domain at it (`https://artifacts.example.com`) through Coolify's proxy.
 - **No `/data` volume needed** — state lives in MinIO. (A volume does no harm, it just goes unused.)
-- **Healthcheck:** leave Coolify's container healthcheck **disabled**. `node:22-slim` has no
-  `curl`/`wget`, so an enabled healthcheck marks the container unhealthy and blocks routing. Point
-  an external monitor at `GET /healthz` instead.
+- **Healthcheck:** the image declares its own Docker `HEALTHCHECK` on `/healthz`, probed with
+  Node. Leave the healthcheck in Coolify's UI **disabled**: it runs `curl` or `wget`, which
+  `node:22-slim` does not have, and would mark the container unhealthy.
 - **Env vars:**
 
   ```
