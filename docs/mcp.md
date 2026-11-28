@@ -25,6 +25,9 @@ Every tool the server registers. `?` marks an optional argument.
 | `list_artifacts` | `tag?`, `project?` | JSON list |
 | `get_artifact_source` | `slug` | JSON `{slug, type, title}`, then the source |
 | `delete_artifact` | `slug` | confirmation |
+| `list_comments` | `slug?`, `status?` (`open` by default, `resolved`, `all`) | JSON: one artifact's threads, or `[{slug, title, threads}]` across artifacts when `slug` is left out |
+| `reply_comment` | `slug`, `comment_id`, `body` | the thread |
+| `resolve_comment` | `slug`, `comment_id`, `note?` | the thread, resolved, with the note appended first |
 
 `type` is `html` (the default), `jsx`, `tsx`, `md`, `bpmn`, `pdf`, or `redirect`. **pdf** is accepted but is a poor fit here, for the reason zip sites have no tool at all: the payload is binary, and base64 for a multi-megabyte file fills a client's context with nothing an agent can read. Use the [CLI](cli.md) (`artifacts publish q3.pdf`) or the [REST endpoint](api.md) to put the bytes up. The enum carries `pdf` so that a deliberate change of type is expressible in both directions, not as an invitation to paste megabytes. A pdf published elsewhere lists, renames, expires and deletes through these tools like any other artifact.
 

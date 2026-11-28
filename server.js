@@ -51,6 +51,10 @@ import { createWriteQueue, WRITE_CEILING_MS } from './lib/write-queue.js';
 import { artifactExpired } from './lib/expiry.js';
 import { qrPng, qrSvg } from './lib/qr.js';
 import {
+  COMMENTS_KEY, parseStore, serializeStore, addThread, addReply, setStatus, deleteThread,
+  filterThreads, openCount, authorFor, injectBridge,
+} from './lib/comments.js';
+import {
   parsePdfContent,
   parsePdfSettings,
   pdfSettings,
@@ -89,6 +93,12 @@ const VERSION = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'
 
 const PORT = Number(process.env.PORT || 3000);
 const BASE_URL = (process.env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+// Where the dashboard lives when it is not on BASE_URL (artifacts on their own host, which the
+// deploy docs ask for). The review bridge posts only to this origin, and the dashboard may frame
+// only BASE_URL's origin. Defaults to BASE_URL for a single-host install.
+const DASHBOARD_URL = (process.env.DASHBOARD_URL || BASE_URL).replace(/\/$/, '');
+const ARTIFACT_ORIGIN = new URL(BASE_URL).origin;
+const DASHBOARD_ORIGIN = new URL(DASHBOARD_URL).origin;
 const API_KEY = process.env.ARTIFACTS_API_KEY;
 const TRUST_PROXY = (process.env.TRUST_PROXY || 'none').toLowerCase(); // none | cloudflare | xff
 
@@ -1328,6 +1338,8 @@ async function copyArtifact(sourceSlug, targetSlug, body, keyId) {
 
   // Copy content first; meta.json is written LAST as the commit marker (copySlug skips it).
   await storage.copySlug(sourceSlug, targetSlug);
+  // Review notes belong to the artifact they were left on, not to its copies.
+  await storage.delete(`${targetSlug}/${COMMENTS_KEY}`).catch(() => {});
   // copySlug carries every content object under the namespace and prunes nothing, so a source
   // that collected orphans before the type-change cleanup existed hands them to the copy. A
   // brand-new slug should not start life holding dead bytes, and the git backend would commit
@@ -1427,6 +1439,10 @@ async function listArtifacts({ tag, project } = {}) {
   let items = (await listArtifactMetas())
     .map((m) => ({ ...publicMeta(m), tags: m.tags || [] }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  await Promise.all(items.map(async (item) => {
+    const open = openCount(await readComments(item.slug));
+    if (open) item.openComments = open;
+  }));
   if (tag !== undefined) {
     const wanted = String(tag).trim().toLowerCase();
     items = items.filter((a) => a.tags.includes(wanted));
@@ -1796,7 +1812,8 @@ const APP_CSP = [
   "script-src 'self' 'unsafe-inline';",
   "img-src 'self' data:;",
   "connect-src 'self';",
-  "frame-src 'none';",
+  // The review view frames the artifact being commented on, and nothing else.
+  ARTIFACT_ORIGIN === DASHBOARD_ORIGIN ? "frame-src 'self';" : `frame-src ${ARTIFACT_ORIGIN};`,
   "object-src 'none';",
   "base-uri 'none';",
   "form-action 'self';",
@@ -1962,6 +1979,38 @@ const FRAME_CSP = [
 // the token leaves the address bar after first load. Runs before the /a routes below,
 // hence ahead of the zip trailing-slash redirect and the frame branch. Invalid/absent
 // token: fall through and let the normal gate decide (a bad token never 200s or leaks).
+// Review mode. The dashboard's comment view loads the artifact with ?review=1; this sets a
+// slug-scoped cookie and strips the flag, and while the cookie lives every HTML page of the
+// artifact carries the review bridge. The cookie grants nothing: the bridge only talks to the
+// dashboard through postMessage, and every comment read or write goes through the dashboard's
+// own authenticated API.
+const REVIEW_TTL_MS = 12 * 60 * 60 * 1000;
+const reviewCookieName = (slug) => `ar_${slug}`;
+const reviewing = (req, slug) => readCookie(req, reviewCookieName(slug)) === '1';
+
+app.use('/a/:slug', (req, res, next) => {
+  if (req.query.review !== '1' || !SLUG_RE.test(req.params.slug)) return next();
+  res.cookie(reviewCookieName(req.params.slug), '1', {
+    httpOnly: true,
+    secure: BASE_URL.startsWith('https'),
+    sameSite: 'lax',
+    maxAge: REVIEW_TTL_MS,
+    path: `/a/${req.params.slug}`,
+  });
+  const url = new URL(req.originalUrl, BASE_URL);
+  url.searchParams.delete('review');
+  res.set({ 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
+  return res.redirect(302, url.pathname + url.search);
+});
+
+// An HTML object, with the review bridge added when a reviewer is looking at it.
+async function serveArtifactObject(req, res, slug, key) {
+  if (!/\.html?$/i.test(key) || !reviewing(req, slug)) return serveObject(req, res, key);
+  const buf = await storage.getBuffer(key).catch(() => null);
+  if (!buf) return serveObject(req, res, key);
+  res.type('html').send(injectBridge(buf.toString('utf8'), DASHBOARD_ORIGIN));
+}
+
 app.use('/a/:slug', async (req, res, next) => {
   try {
     const token = typeof req.query.k === 'string' ? req.query.k : '';
@@ -2068,13 +2117,14 @@ app.get('/a/:slug', async (req, res) => {
     if (!req.path.endsWith('/')) {
       return res.redirect(301, `/a/${slug}/${wantsRaw ? '?raw=1' : ''}`);
     }
-    return serveObject(req, res, `${slug}/site/index.html`);
+    return serveArtifactObject(req, res, slug, `${slug}/site/index.html`);
   }
   if (meta.type === 'md') {
     const buf = await storage.getBuffer(`${slug}/source.md`);
     if (!buf) return notFound(res);
     res.set('Cache-Control', 'no-cache'); // reflect global config changes on next view
-    return res.type('html').send(renderMd(slug, meta, buf.toString('utf8'), config.current.md));
+    const page = renderMd(slug, meta, buf.toString('utf8'), config.current.md);
+    return res.type('html').send(reviewing(req, slug) ? injectBridge(page, DASHBOARD_ORIGIN) : page);
   }
   if (meta.type === 'bpmn') {
     const buf = await storage.getBuffer(`${slug}/source.bpmn`);
@@ -2088,7 +2138,7 @@ app.get('/a/:slug', async (req, res) => {
     res.set('Cache-Control', 'no-cache'); // the page reflects a settings change on next view
     return res.type('html').send(buildPdfHtml(meta));
   }
-  serveObject(req, res, `${slug}/index.html`);
+  serveArtifactObject(req, res, slug, `${slug}/index.html`);
 });
 
 app.get('/a/:slug/source', (req, res, next) => serveSource(req, res, next, false).catch(next));
@@ -2179,7 +2229,7 @@ app.get('/a/:slug/*', async (req, res) => {
     if (await storage.head(alt).catch(() => null)) key = alt;
     else return serveSiteNotFound(req, res, slug);
   }
-  serveObject(req, res, key);
+  serveArtifactObject(req, res, slug, key);
 });
 
 // Verify the unlock password and set the per-slug unlock cookie. 'password' mode only —
@@ -2325,6 +2375,72 @@ app.get('/api/artifacts/:slug/link', requireAuth('read'), async (req, res, next)
     next(err);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Pinned comments. See lib/comments.js.
+
+async function readComments(slug) {
+  return parseStore(await storage.getBuffer(`${slug}/${COMMENTS_KEY}`).catch(() => null));
+}
+
+async function commentedMeta(slug) {
+  const meta = SLUG_RE.test(slug) ? await readMeta(slug) : null;
+  if (!meta) throw new ApiError(404, `slug "${slug}" not found`);
+  return meta;
+}
+
+// Read, change and write the sidecar on the slug's write chain, so two comments posted at once
+// both land and a rename or delete in flight finishes first.
+async function changeComments(slug, change) {
+  if (!SLUG_RE.test(slug)) throw new ApiError(404, `slug "${slug}" not found`);
+  return withMetaChain(slug, async () => {
+    await commentedMeta(slug);
+    const store = await readComments(slug);
+    const result = change(store);
+    await storage.put(`${slug}/${COMMENTS_KEY}`, serializeStore(store), { contentType: 'application/json' });
+    await storage.flush?.();
+    return result;
+  });
+}
+
+const commentsRoute = (handler) => async (req, res, next) => {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    next(err);
+  }
+};
+
+app.get('/api/artifacts/:slug/comments', requireAuth('read'), commentsRoute(async (req, res) => {
+  await commentedMeta(req.params.slug);
+  const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : 'all';
+  res.json({ threads: filterThreads(await readComments(req.params.slug), status) });
+}));
+
+app.post('/api/artifacts/:slug/comments', requireAuth('publish'), commentsRoute(async (req, res) => {
+  const { anchor, body } = req.body || {};
+  const thread = await changeComments(req.params.slug, (store) =>
+    addThread(store, { anchor, body, author: authorFor(req.principal), now: new Date().toISOString() }));
+  res.status(201).json(thread);
+}));
+
+app.post('/api/artifacts/:slug/comments/:id/replies', requireAuth('publish'), commentsRoute(async (req, res) => {
+  const thread = await changeComments(req.params.slug, (store) =>
+    addReply(store, req.params.id, { body: req.body?.body, author: authorFor(req.principal), now: new Date().toISOString() }));
+  res.status(201).json(thread);
+}));
+
+app.patch('/api/artifacts/:slug/comments/:id', requireAuth('publish'), commentsRoute(async (req, res) => {
+  const { status, note } = req.body || {};
+  const thread = await changeComments(req.params.slug, (store) =>
+    setStatus(store, req.params.id, { status, note, author: authorFor(req.principal), now: new Date().toISOString() }));
+  res.json(thread);
+}));
+
+app.delete('/api/artifacts/:slug/comments/:id', requireAuth('publish'), commentsRoute(async (req, res) => {
+  await changeComments(req.params.slug, (store) => deleteThread(store, req.params.id));
+  res.status(204).end();
+}));
 
 // The artifact as a .zip, holding what was published and nothing the server adds when serving
 // it. Read scope without CSRF, like the QR route: the dashboard starts it as a plain <a download>
@@ -2666,7 +2782,7 @@ app.delete('/api/keys/:id', requireAdmin, async (req, res, next) => {
 
 // `keyId` names the managed key that authenticated /mcp, so a redirect published through a
 // tool is counted against the same key a REST publish would be. Null for the bootstrap key.
-function createMcpServer(scopes = SCOPES, keyId = null) {
+function createMcpServer(scopes = SCOPES, keyId = null, principal = null) {
   const server = new McpServer({ name: 'artifacts-host', version: VERSION });
 
   // Per-tool scope gate — the key that authenticated /mcp carries a scope; a
@@ -3017,12 +3133,86 @@ function createMcpServer(scopes = SCOPES, keyId = null) {
     },
   );
 
+  // Review comments. A reviewer pins notes on elements of the rendered page from the dashboard;
+  // these let an agent read them, revise the artifact with update_artifact, then answer and close.
+  const commentAuthor = () => authorFor(principal);
+  const json = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] });
+
+  server.registerTool(
+    'list_comments',
+    {
+      title: 'List review comments',
+      description:
+        'List the review comments pinned on artifacts. Each thread has an id, a status, the comments in ' +
+        'order, and an anchor: the page of the artifact (pagePath), a CSS selector for the element the ' +
+        'reviewer clicked, and an excerpt of that element\'s HTML. Give a slug for one artifact\'s threads; ' +
+        'leave it out to get every artifact that has matching threads, as [{slug, title, threads}]. ' +
+        'Revise the artifact with update_artifact, then use reply_comment and resolve_comment.',
+      inputSchema: {
+        slug: z.string().optional().describe('One artifact; omit for all artifacts with matching threads'),
+        status: z.enum(['open', 'resolved', 'all']).optional().describe('Default: open'),
+      },
+    },
+    async ({ slug, status = 'open' }) => {
+      requireScope('read');
+      if (slug) {
+        await commentedMeta(slug);
+        return json(filterThreads(await readComments(slug), status));
+      }
+      const found = [];
+      for (const meta of await listArtifactMetas()) {
+        const threads = filterThreads(await readComments(meta.slug), status);
+        if (threads.length) found.push({ slug: meta.slug, title: meta.title, threads });
+      }
+      return json(found);
+    },
+  );
+
+  server.registerTool(
+    'reply_comment',
+    {
+      title: 'Reply to a review comment',
+      description: 'Add a reply to a review comment thread, signed with this key\'s name.',
+      inputSchema: {
+        slug: z.string(),
+        comment_id: z.number().int().describe('The thread id from list_comments'),
+        body: z.string().describe('The reply, plain text'),
+      },
+    },
+    async ({ slug, comment_id: id, body }) => {
+      requireScope('publish');
+      const now = new Date().toISOString();
+      return json(await changeComments(slug, (store) => addReply(store, id, { body, author: commentAuthor(), now })));
+    },
+  );
+
+  server.registerTool(
+    'resolve_comment',
+    {
+      title: 'Resolve a review comment',
+      description:
+        'Mark a review comment thread resolved, usually after revising the artifact. An optional note is ' +
+        'added to the thread first, to say what changed.',
+      inputSchema: {
+        slug: z.string(),
+        comment_id: z.number().int().describe('The thread id from list_comments'),
+        note: z.string().optional().describe('What was changed'),
+      },
+    },
+    async ({ slug, comment_id: id, note }) => {
+      requireScope('publish');
+      const now = new Date().toISOString();
+      return json(await changeComments(slug, (store) =>
+        setStatus(store, id, { status: 'resolved', note, author: commentAuthor(), now })));
+    },
+  );
+
   return server;
 }
 
 app.post('/mcp', requireApiKey('read'), async (req, res) => {
   try {
-    const server = createMcpServer(req.principal.scopes, req.principal.keyId);
+    const server = createMcpServer(req.principal.scopes, req.principal.keyId, req.principal);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
       transport.close();
@@ -3068,6 +3258,29 @@ app.get('/favicon.ico', (req, res) => {
 
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+});
+
+// The review bridge injected into artifact pages in review mode (see serveArtifactObject). It is
+// served on every host because it runs on the artifact origin.
+const BRIDGE_JS = await fs.readFile(path.join(__dirname, 'public', 'bridge.js'), 'utf8');
+app.get('/_airtefact/bridge.js', (req, res) => {
+  res.set({
+    'Content-Type': 'application/javascript; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-cache',
+  });
+  res.send(BRIDGE_JS);
+});
+
+// The dashboard's review view, a separate script so public/index.html stays one readable page.
+const REVIEW_JS = await fs.readFile(path.join(__dirname, 'public', 'review.js'), 'utf8');
+app.get('/review.js', (req, res) => {
+  res.set({
+    'Content-Type': 'application/javascript; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-cache',
+  });
+  res.send(REVIEW_JS);
 });
 
 app.get('/healthz', (req, res) => {

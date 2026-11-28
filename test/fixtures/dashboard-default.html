@@ -813,6 +813,7 @@
 <!-- transient status / error messages -->
 <div id="toast" role="status" aria-live="polite"></div>
 
+<script src="/review.js"></script>
 <script>
   const $ = (id) => document.getElementById(id);
 
@@ -1358,6 +1359,17 @@
     const res = await fetch('/api/artifacts/' + a.slug + '/link', { headers: headers(), cache: 'no-store' });
     if (!res.ok) throw new Error('Link unavailable');
     return (await res.json()).url;
+  }
+
+  // The review view (public/review.js): the artifact framed from its own origin, with pinned
+  // comment threads beside it.
+  async function openReview(a) {
+    try {
+      const url = await shareLink(a);
+      window.AirtefactReview.open({ slug: a.slug, title: a.title || a.slug, url, headers: headers() }, { onClose: loadList });
+    } catch (err) {
+      toast(err.message || 'Review unavailable', true);
+    }
   }
 
   function openQr(a) {
@@ -2014,6 +2026,13 @@
       if (expired) line.appendChild(pill('expired'));
       if (a.visibility === 'private') line.appendChild(pill('private', 'pill-lock'));
       if (a.visibility === 'password') line.appendChild(pill('password', 'pill-lock'));
+      if (a.openComments) {
+        const c = pill(a.openComments + (a.openComments === 1 ? ' comment' : ' comments'));
+        c.title = 'Open review comments';
+        c.style.cursor = 'pointer';
+        c.addEventListener('click', () => openReview(a));
+        line.appendChild(c);
+      }
       body.appendChild(line);
 
       // line 2 — title (only when it differs from the slug)
@@ -2327,6 +2346,7 @@
         menuItem(menu, 'Duplicate…', '', () => openDuplicate(a));
 
         menuItem(menu, 'QR code…', '', () => openQr(a));
+        if (window.AirtefactReview?.reviewable(a.type)) menuItem(menu, 'Review comments…', '', () => openReview(a));
         if (a.type !== 'redirect') menuItem(menu, 'Download .zip', '', () => {
           const link = document.createElement('a');
           link.href = '/api/artifacts/' + encodeURIComponent(a.slug) + '/download';

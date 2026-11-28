@@ -42,6 +42,7 @@ Or keep the configuration in a file: `cp .env.example .env`, edit it, then `npm 
 | `ARTIFACTS_ADMIN_USERNAME` | no | — | Seed the admin account on first boot (else use the dashboard setup screen) |
 | `ARTIFACTS_ADMIN_PASSWORD` | no | — | Password for the seeded admin account |
 | `BASE_URL` | recommended | `http://localhost:3000` | Public origin in returned URLs; an `https://` value marks the session cookie `Secure` |
+| `DASHBOARD_URL` | no | `BASE_URL` | Origin of the dashboard when artifacts are served from their own host (`BASE_URL`). The review view frames `BASE_URL`'s origin and the review bridge posts only to this one. Both hosts must be subdomains of one site, see [review comments](#review-comments) |
 | `STORAGE_BACKEND` | no | `local` | Storage backend: `local`, `s3`, `git`, `postgres`, or `sqlite` |
 | `DATA_DIR` | no | `/data` | `local` backend only — directory of plain files |
 | `PORT` | no | `3000` | Listen port |
@@ -274,6 +275,28 @@ Note for Coolify specifically: the image declares its own Docker `HEALTHCHECK` o
 ## Deployment rule (security)
 
 Uploaded HTML executes on the origin it is served from — that's the product. Serve **artifacts** (`/a/…`) from a **dedicated origin that serves nothing else**. The dashboard/API sets an admin session cookie; keeping artifacts on a separate origin ensures uploaded pages can never ride that cookie to call `/api/*`. Artifact responses never set the dashboard session cookie (the only cookie they set is a slug-scoped unlock cookie for gated artifacts). See [SECURITY.md](../SECURITY.md) for the full model.
+
+## Review comments
+
+The dashboard's **Review comments…** entry (row menu, or the comments pill on a row) opens the
+artifact in a frame with its comment threads beside it. Press **Comment**, click an element of the
+page, write the note. Agents read the notes with the `list_comments` MCP tool, revise the
+artifact, then answer with `reply_comment` and `resolve_comment`.
+
+It needs the split-origin setup described above, with one more condition:
+
+- `BASE_URL` is the artifact host and `DASHBOARD_URL` the dashboard host. On a single host the
+  review view refuses to frame the artifact, because a script in it could reach into the dashboard
+  and act as the signed-in admin.
+- Both hosts are subdomains of one site, for example `app.example.com` and `art.example.com`. The
+  frame relies on `SameSite=Lax` cookies (the unlock cookie of a private artifact, and the review
+  cookie that turns the pins on), which a browser only sends inside a frame from the same site.
+  Locally, `app.dev.localhost` and `art.dev.localhost` work; `localhost` and `art.localhost` do not,
+  because the browser counts them as two sites.
+
+Comments live in `<slug>/comments.json` beside the artifact, move with a rename, go away with a
+delete, and are not copied to a duplicate. There are no artifact versions, so a pin whose element
+disappears after an update is listed as "not found".
 
 ## Rate limiting and the edge
 
