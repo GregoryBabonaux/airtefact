@@ -278,9 +278,10 @@ Uploaded HTML executes on the origin it is served from — that's the product. S
 
 ## Review comments
 
-The dashboard's **Review comments…** entry (row menu, or the comments pill on a row) opens the
-artifact in a frame with its comment threads beside it. Press **Comment**, click an element of the
-page, write the note. Agents read the notes with the `list_comments` MCP tool, revise the
+Selecting a row in the list shows the artifact in the dashboard's main area, framed from its own
+host, on the full width left by the list (which folds away from the viewer's bar). **Comments**, or
+the comments pill on a row, opens the comment threads beside it. Press **Comment**, click an element
+of the page, write the note. Agents read the notes with the `list_comments` MCP tool, revise the
 artifact, then answer with `reply_comment` and `resolve_comment`.
 
 It needs the split-origin setup described above, with one more condition:

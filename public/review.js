@@ -1,9 +1,11 @@
-// Review view: the artifact in a frame, with pinned comment threads beside it.
+// Artifact viewer: the selected artifact framed in the dashboard's main area, with its pinned
+// comment threads in a panel beside it.
 //
-// The dashboard calls window.AirtefactReview.open(...) from a row's menu. The artifact is loaded
-// from its own origin with ?review=1, which makes the server add public/bridge.js to its pages;
-// the bridge draws the pins and reports clicks over postMessage. Every comment read and write
-// goes through this page's own authenticated API, never through the artifact.
+// The dashboard calls window.AirtefactReview.mount(container, ...) when a row is selected. The
+// artifact is loaded from its own origin; for the types that can carry comments it is loaded
+// with ?review=1, which makes the server add public/bridge.js to its pages. The bridge draws the
+// pins and reports clicks over postMessage. Every comment read and write goes through this page's
+// own authenticated API, never through the artifact.
 (() => {
   'use strict';
 
@@ -11,25 +13,35 @@
   const REVIEWABLE = new Set(['html', 'jsx', 'tsx', 'md', 'zip']);
 
   const css = `
-  .rv { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-columns: 1fr 360px;
-    grid-template-rows: 48px 1fr; background: var(--espresso); color: var(--sand); font-family: var(--f-sans); }
-  .rv-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 12px;
-    border-bottom: 1px solid var(--rim); background: var(--cocoa); }
-  .rv-bar h2 { font: 600 14px var(--f-sans); color: var(--cream); margin: 0; flex: 1; min-width: 0;
+  .rv { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr;
+    grid-template-rows: 52px 1fr; background: var(--espresso); color: var(--sand); font-family: var(--f-sans); }
+  .rv.with-panel { grid-template-columns: 1fr 360px; }
+  .rv-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    border-bottom: 1px solid var(--rim); background: var(--cocoa); min-width: 0; }
+  .rv-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+  .rv-title h2 { font: 600 15px var(--f-sans); color: var(--cream); margin: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rv-btn { font: 500 13px var(--f-sans); padding: 6px 12px; border-radius: var(--r-md); border: 1px solid var(--rim-strong);
-    background: var(--field); color: var(--sand); cursor: pointer; }
+  .rv-title span { font: 12px var(--f-mono); color: var(--taupe-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-btn { font: 500 13px var(--f-sans); height: 34px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--rim-strong);
+    background: var(--field); color: var(--sand); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
   .rv-btn:hover { border-color: var(--taupe); color: var(--cream); }
   .rv-btn.on { background: var(--molten); border-color: var(--molten); color: #fff; }
-  .rv-btn.small { padding: 3px 8px; font-size: 12px; }
+  .rv-btn.small { height: 28px; padding: 0 9px; font-size: 12px; }
   .rv-btn.ghost { background: transparent; border-color: transparent; color: var(--taupe); }
-  .rv-check { font-size: 13px; color: var(--taupe); display: flex; align-items: center; gap: 6px; }
-  .rv-stage { position: relative; background: #fff; }
+  .rv-btn.ghost:hover { border-color: var(--rim); }
+  .rv-btn.icon { width: 34px; padding: 0; justify-content: center; }
+  .rv-count { background: var(--molten); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700; line-height: 17px; }
+  .rv-btn.on .rv-count { background: #fff; color: var(--molten); }
+  .rv-stage { position: relative; background: #fff; min-width: 0; }
   .rv-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .rv-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
-    background: var(--espresso); color: var(--taupe); font-size: 14px; line-height: 1.5; }
-  .rv-panel { border-left: 1px solid var(--rim); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .rv-hint { font-size: 13px; color: var(--taupe); line-height: 1.5; }
+    background: var(--espresso); color: var(--taupe); font-size: 14px; line-height: 1.6; }
+  .rv-panel { border-left: 1px solid var(--rim); overflow-y: auto; padding: 12px; display: none; flex-direction: column; gap: 10px; min-width: 0; }
+  .rv.with-panel .rv-panel { display: flex; }
+  .rv-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .rv-panel-head h3 { margin: 0; font: 600 13px var(--f-sans); color: var(--cream); }
+  .rv-check { font-size: 12px; color: var(--taupe); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .rv-hint { font-size: 13px; color: var(--taupe); line-height: 1.5; margin: 0; }
   .rv-card { border: 1px solid var(--rim); border-radius: var(--r-lg); background: var(--cocoa); padding: 10px; }
   .rv-card.focus { border-color: var(--molten); box-shadow: 0 0 0 1px var(--molten); }
   .rv-card.resolved { opacity: .65; }
@@ -45,6 +57,11 @@
   .rv-panel textarea { width: 100%; min-height: 60px; resize: vertical; font: 14px var(--f-sans); }
   .rv-row { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; flex-wrap: wrap; }
   .rv-err { color: var(--brick); font-size: 13px; }
+  @media (max-width: 900px) {
+    .rv.with-panel { grid-template-columns: 1fr; grid-template-rows: 52px 1fr 45%; }
+    .rv.with-panel .rv-panel { border-left: 0; border-top: 1px solid var(--rim); }
+    .rv-title span, .rv-hide-narrow { display: none; }
+  }
   `;
 
   let styled = false;
@@ -72,8 +89,26 @@
     return isNaN(d) ? '' : d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
   };
 
-  function open({ slug, title, url, headers }, { onClose } = {}) {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function sideIcon() {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '18', height: '18', fill: 'none', stroke: 'currentColor',
+      'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+    for (const d of ['M4 4h16v16H4z', 'M9 4v16']) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      svg.append(p);
+    }
+    return svg;
+  }
+
+  // Shows one artifact in `container` and returns { destroy }. `options.showComments` opens the
+  // comment panel straight away; `hooks.onClose` runs when the viewer's close button is pressed,
+  // `hooks.onToggleSide` when its list button is, and `hooks.onCommentsChanged` after any
+  // comment change, so the dashboard can refresh its counts.
+  function mount(container, { slug, title, type, url, headers, showComments = false }, hooks = {}) {
     addStyle();
+    const reviewable = REVIEWABLE.has(type);
     const api = (path, init = {}) => fetch('/api/artifacts/' + encodeURIComponent(slug) + '/comments' + path, {
       cache: 'no-store', ...init, headers: { ...headers, ...(init.headers || {}) },
     }).then(async (res) => {
@@ -84,11 +119,12 @@
     });
 
     const frameUrl = new URL(url, location.href);
-    frameUrl.searchParams.set('review', '1');
+    if (reviewable) frameUrl.searchParams.set('review', '1');
     frameUrl.searchParams.set('raw', '1');
     const artifactOrigin = frameUrl.origin;
 
     let threads = [];
+    let panelOpen = reviewable && showComments;
     let showResolved = false;
     let commenting = false;
     let draft = null; // { anchor }
@@ -97,18 +133,32 @@
     let unanchored = new Set();
     let bridgeReady = false;
     let error = '';
+    let destroyed = false;
 
-    const commentBtn = el('button', { class: 'rv-btn', type: 'button', onclick: () => setCommenting(!commenting) }, 'Comment');
+    const commentBtn = el('button', { class: 'rv-btn', type: 'button', title: 'Click an element of the page to comment on it',
+      onclick: () => setCommenting(!commenting) }, 'Comment');
+    const countBadge = el('span', { class: 'rv-count' });
+    const panelBtn = el('button', { class: 'rv-btn', type: 'button', onclick: () => setPanel(!panelOpen) },
+      el('span', { class: 'rv-hide-narrow' }, 'Comments'), countBadge);
     const resolvedBox = el('input', { type: 'checkbox', onchange: () => { showResolved = resolvedBox.checked; syncBridge(); render(); } });
-    const panel = el('div', { class: 'rv-panel' });
+    const list = el('div', { style: 'display:flex;flex-direction:column;gap:10px' });
+    const panel = el('div', { class: 'rv-panel' },
+      el('div', { class: 'rv-panel-head' },
+        el('h3', {}, 'Comments'),
+        el('label', { class: 'rv-check' }, resolvedBox, 'Show resolved')),
+      list);
     const stage = el('div', { class: 'rv-stage' });
-    const root = el('div', { class: 'rv', role: 'dialog', 'aria-label': 'Review ' + title },
+    const sideBtn = el('button', { class: 'rv-btn ghost icon', type: 'button', title: 'Show or hide the artifact list',
+      'aria-label': 'Show or hide the artifact list', onclick: () => hooks.onToggleSide && hooks.onToggleSide() }, sideIcon());
+    const root = el('div', { class: 'rv', role: 'region', 'aria-label': title },
       el('div', { class: 'rv-bar' },
-        el('button', { class: 'rv-btn ghost', type: 'button', title: 'Close', onclick: close }, '✕'),
-        el('h2', {}, title),
-        commentBtn,
-        el('label', { class: 'rv-check' }, resolvedBox, 'Show resolved'),
-        el('a', { class: 'rv-btn', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Open ↗')),
+        sideBtn,
+        el('div', { class: 'rv-title' }, el('h2', {}, title), title !== slug ? el('span', {}, slug) : null),
+        reviewable ? commentBtn : null,
+        reviewable ? panelBtn : null,
+        el('a', { class: 'rv-btn', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open in a new tab' },
+          el('span', { class: 'rv-hide-narrow' }, 'Open'), '↗'),
+        el('button', { class: 'rv-btn ghost icon', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => hooks.onClose && hooks.onClose() }, '✕')),
       stage,
       panel);
 
@@ -116,9 +166,13 @@
     if (artifactOrigin === location.origin) {
       // Same origin as the dashboard: a script in the artifact could reach into this page and
       // act as the signed-in admin. Refuse rather than frame it.
-      stage.append(el('div', { class: 'rv-msg' },
-        'Review needs artifacts on their own host. Set BASE_URL to the artifact host and DASHBOARD_URL to this ' +
-        'dashboard (see docs/deploy.md).'));
+      stage.append(el('div', { class: 'rv-msg' }, el('div', {},
+        'Artifacts can only be shown here when they are served from their own host. Set BASE_URL to the artifact host ' +
+        'and DASHBOARD_URL to this dashboard (see docs/deploy.md). Until then, ',
+        el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'open it in a new tab'), '.')));
+    } else if (type === 'redirect') {
+      stage.append(el('div', { class: 'rv-msg' }, el('div', {},
+        'A redirect has no page of its own. ', el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Follow it in a new tab'), '.')));
     } else {
       frame = el('iframe', {
         src: frameUrl.href,
@@ -128,8 +182,7 @@
       });
       stage.append(frame);
     }
-    document.body.append(root);
-    document.documentElement.style.overflow = 'hidden';
+    container.append(root);
 
     // Nothing goes to the frame before its bridge says it is there: until then the frame may
     // still hold about:blank, or a page that is not the artifact at all.
@@ -140,15 +193,23 @@
     };
     const visible = () => threads.filter((t) => showResolved || t.status === 'open');
     const syncBridge = () => {
-      const list = visible().map((t) => ({ id: t.id, status: t.status, anchor: t.anchor }));
-      if (draft) list.push({ id: 'draft', status: 'open', anchor: draft.anchor });
-      toBridge('threads', { threads: list });
+      const pins = visible().map((t) => ({ id: t.id, status: t.status, anchor: t.anchor }));
+      if (draft) pins.push({ id: 'draft', status: 'open', anchor: draft.anchor });
+      toBridge('threads', { threads: pins });
     };
+
+    function setPanel(open) {
+      panelOpen = open;
+      root.classList.toggle('with-panel', open);
+      panelBtn.classList.toggle('on', open);
+    }
+    setPanel(panelOpen);
 
     function setCommenting(on) {
       commenting = on;
       commentBtn.classList.toggle('on', on);
       commentBtn.textContent = on ? 'Click an element…' : 'Comment';
+      if (on && !panelOpen) setPanel(true);
       toBridge('mode', { commenting: on });
     }
 
@@ -167,8 +228,9 @@
         setCommenting(false);
         syncBridge();
         render();
-        panel.querySelector('textarea')?.focus();
+        list.querySelector('textarea')?.focus();
       } else if (msg.type === 'pin-clicked') {
+        if (!panelOpen) setPanel(true);
         focus(msg.id);
       } else if (msg.type === 'unanchored') {
         unanchored = new Set(msg.ids);
@@ -181,7 +243,7 @@
       focused = id;
       toBridge('focus', { id });
       render();
-      panel.querySelector(`[data-thread="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      list.querySelector(`[data-thread="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     async function act(fn) {
@@ -189,6 +251,7 @@
         error = '';
         await fn();
         await load();
+        if (hooks.onCommentsChanged) hooks.onCommentsChanged();
       } catch (err) {
         error = err.message || String(err);
         render();
@@ -250,22 +313,26 @@
     }
 
     function render() {
+      const open = threads.filter((t) => t.status === 'open').length;
+      countBadge.textContent = String(open);
+      countBadge.style.display = open ? '' : 'none';
       // Keep whatever the reviewer was typing across a redraw, each text with its own field.
-      const typing = new Map([...panel.querySelectorAll('textarea')].map((t) => [t.dataset.key, t.value]));
-      panel.textContent = '';
-      if (error) panel.append(el('div', { class: 'rv-err' }, error));
-      if (draft) panel.append(draftCard());
-      const list = visible();
-      if (!list.length && !draft) {
-        panel.append(el('p', { class: 'rv-hint' }, frame && !bridgeReady
+      const typing = new Map([...list.querySelectorAll('textarea')].map((t) => [t.dataset.key, t.value]));
+      list.textContent = '';
+      if (error) list.append(el('div', { class: 'rv-err' }, error));
+      if (draft) list.append(draftCard());
+      const shown = visible();
+      if (!shown.length && !draft) {
+        list.append(el('p', { class: 'rv-hint' }, frame && !bridgeReady
           ? 'Loading the artifact…'
           : 'No comments yet. Press Comment, then click the part of the page you want to talk about. Agents read these with the list_comments tool.'));
       }
-      for (const t of list) panel.append(threadCard(t));
-      panel.querySelectorAll('textarea').forEach((t) => { if (typing.get(t.dataset.key)) t.value = typing.get(t.dataset.key); });
+      for (const t of shown) list.append(threadCard(t));
+      list.querySelectorAll('textarea').forEach((t) => { if (typing.get(t.dataset.key)) t.value = typing.get(t.dataset.key); });
     }
 
     async function load() {
+      if (!reviewable || destroyed) return;
       try {
         threads = (await api('?status=all')).threads;
         error = '';
@@ -276,27 +343,26 @@
       render();
     }
 
-    const timer = setInterval(() => { if (!document.hidden && !draft) load(); }, POLL_MS);
+    const timer = reviewable ? setInterval(() => { if (!document.hidden && !draft) load(); }, POLL_MS) : null;
     function onKey(e) {
       if (e.key !== 'Escape') return;
       if (commenting) setCommenting(false);
       else if (draft) { draft = null; syncBridge(); render(); }
-      else close();
     }
     document.addEventListener('keydown', onKey);
 
-    function close() {
-      clearInterval(timer);
+    function destroy() {
+      destroyed = true;
+      if (timer) clearInterval(timer);
       window.removeEventListener('message', onMessage);
       document.removeEventListener('keydown', onKey);
-      document.documentElement.style.overflow = '';
       root.remove();
-      if (onClose) onClose();
     }
 
     render();
     load();
+    return { destroy, slug };
   }
 
-  window.AirtefactReview = { open, reviewable: (type) => REVIEWABLE.has(type) };
+  window.AirtefactReview = { mount, reviewable: (type) => REVIEWABLE.has(type) };
 })();
