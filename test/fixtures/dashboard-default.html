@@ -129,14 +129,30 @@
 
   /* ---- app ---- */
   /* Two panes: the list on the left, the selected artifact on the whole remaining width. */
-  #app { display: none; height: 100vh; grid-template-columns: 400px minmax(0, 1fr); }
+  #app { display: none; height: 100vh; grid-template-columns: var(--side-w, 320px) minmax(0, 1fr); }
+  /* The drag handle on the list's right edge. Fixed, so it does not scroll with the list. */
+  #sideResizer { position: fixed; top: 0; bottom: 0; left: var(--side-w, 320px); width: 9px; margin-left: -5px;
+    cursor: col-resize; z-index: 30; touch-action: none; }
+  #sideResizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .12s; }
+  #sideResizer:hover::after, #app.resizing #sideResizer::after { background: var(--rose); width: 2px; left: 3px; }
+  #app.resizing, #app.resizing * { cursor: col-resize; user-select: none; }
+  /* The frame would swallow the pointer while the handle is dragged over it. */
+  #app.resizing iframe { pointer-events: none; }
+  #app.side-hidden #sideResizer { display: none; }
   #app.side-hidden { grid-template-columns: 0 minmax(0, 1fr); }
   #app.side-hidden #side { display: none; }
   #side { grid-column: 1; min-width: 0; overflow-y: auto; padding: 18px 14px 60px; border-right: 1px solid var(--rim); }
   #viewer { grid-column: 2; position: relative; min-width: 0; height: 100vh; }
   /* The list header is narrow: the product name keeps its room, the tagline and the New label go. */
   #side .tagline, #side .iconbtn .label { display: none; }
-  #side .iconbtn.primary { padding: 0 9px; }
+  #side .iconbtn { height: 32px; min-width: 32px; padding: 0 6px; }
+  #side .iconbtn .ic { width: 16px; height: 16px; }
+  #side .bar-actions { gap: 4px; flex: none; }
+  #side .brand .mark { width: 24px; height: 24px; }
+  #side .wordmark { font-size: 17px; }
+  /* When the list is narrowed past the room for both, the actions drop under the name. */
+  #side header { gap: 8px; row-gap: 10px; flex-wrap: wrap; }
+  #side .brand { flex: 1 1 100px; }
   .viewer-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
     color: var(--taupe-dim); font-size: 14px; text-align: center; padding: 24px; }
   .viewer-empty svg { width: 44px; height: 44px; fill: none; stroke: var(--rim-strong); stroke-width: 1.5; }
@@ -157,6 +173,7 @@
     #app { grid-template-columns: minmax(0, 1fr); }
     #side { border-right: 0; }
     #side, #viewer { grid-column: 1; }
+    #sideResizer { display: none; }
     #viewer { display: none; }
     #app.viewing #viewer { display: block; position: fixed; inset: 0; z-index: 100; background: var(--espresso); }
     #app.side-hidden #side { display: block; }
@@ -834,6 +851,7 @@
     <div class="items" id="rows"></div>
   </div>
 </aside>
+<div id="sideResizer" role="separator" aria-orientation="vertical" aria-label="Resize the artifact list" title="Drag to resize, double-click to reset" tabindex="0"></div>
 <main id="viewer">
   <div class="viewer-empty">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M9 4v16"/></svg>
@@ -1401,6 +1419,63 @@
     return (await res.json()).url;
   }
 
+  // The list's width and whether it is folded away, remembered per browser. Storage can be off
+  // (private window, blocked site data), so every read and write is allowed to fail.
+  const SIDE_DEFAULT = 320;
+  const SIDE_MIN = 220;
+  const SIDE_KEY = 'airtefact.sideWidth';
+  const SIDE_HIDDEN_KEY = 'airtefact.sideHidden';
+  const store = {
+    get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+    set(key, value) { try { localStorage.setItem(key, value); } catch { /* not remembered, still applied */ } },
+  };
+  const sideMax = () => Math.max(SIDE_MIN, Math.min(640, window.innerWidth - 360));
+  function setSideWidth(px, remember) {
+    const w = Math.round(Math.min(sideMax(), Math.max(SIDE_MIN, px)));
+    $('app').style.setProperty('--side-w', w + 'px');
+    if (remember) store.set(SIDE_KEY, String(w));
+    return w;
+  }
+  setSideWidth(Number(store.get(SIDE_KEY)) || SIDE_DEFAULT, false);
+
+  (function sideResizer() {
+    const handle = $('sideResizer');
+    let dragging = false;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true;
+      handle.setPointerCapture(e.pointerId);
+      $('app').classList.add('resizing');
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', (e) => { if (dragging) setSideWidth(e.clientX, false); });
+    const stop = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      $('app').classList.remove('resizing');
+      setSideWidth(e.clientX, true);
+    };
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+    handle.addEventListener('dblclick', () => setSideWidth(SIDE_DEFAULT, true));
+    handle.addEventListener('keydown', (e) => {
+      const now = parseInt(getComputedStyle($('app')).getPropertyValue('--side-w'), 10) || SIDE_DEFAULT;
+      if (e.key === 'ArrowLeft') { setSideWidth(now - 20, true); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { setSideWidth(now + 20, true); e.preventDefault(); }
+    });
+    // A window made narrower must not leave the list wider than the room it has.
+    window.addEventListener('resize', () => {
+      const now = parseInt(getComputedStyle($('app')).getPropertyValue('--side-w'), 10);
+      if (now > sideMax()) setSideWidth(now, false);
+    });
+  })();
+
+  const sideHidden = () => $('app').classList.contains('side-hidden');
+  function setSideHidden(hidden) {
+    $('app').classList.toggle('side-hidden', hidden);
+    store.set(SIDE_HIDDEN_KEY, hidden ? '1' : '0');
+  }
+
   // The viewer (public/review.js): the selected artifact framed from its own origin in the main
   // area, with its pinned comment threads beside it. The selection lives in the URL hash, so a
   // reload or a shared dashboard link opens the same artifact.
@@ -1414,6 +1489,8 @@
   function closeViewer() {
     if (viewer) viewer.destroy();
     viewer = null;
+    // With nothing to look at, the list comes back, but the remembered choice is kept for next time.
+    $('app').classList.remove('side-hidden');
     $('viewer').classList.remove('active');
     $('app').classList.remove('viewing');
     markSelected(null);
@@ -1431,15 +1508,19 @@
     }
     if (ticket !== selecting) return; // a later click won
     if (viewer) viewer.destroy();
+    // Applied before mounting, so the viewer's full page button starts in the right state.
+    if (store.get(SIDE_HIDDEN_KEY) === '1') $('app').classList.add('side-hidden');
     viewer = window.AirtefactReview.mount($('viewer'), {
       slug: a.slug, title: a.title || a.slug, type: a.type, url, headers: headers(),
       showComments: comments || !!a.openComments,
     }, {
       onClose: closeViewer,
+      sideHidden,
       onToggleSide: () => {
         // On a narrow screen the list and the viewer take turns; elsewhere the list folds away.
         if (window.matchMedia('(max-width: 900px)').matches) $('app').classList.remove('viewing');
-        else $('app').classList.toggle('side-hidden');
+        else setSideHidden(!sideHidden());
+        return sideHidden();
       },
       onCommentsChanged: loadList,
     });

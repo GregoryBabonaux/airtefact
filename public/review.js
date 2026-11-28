@@ -90,11 +90,16 @@
   };
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  function sideIcon() {
+  // Tabler-style outline icons: "maximize" for the full page view, "layout sidebar" to bring the list back.
+  const ICONS = {
+    full: ['M4 8V6a2 2 0 0 1 2-2h2', 'M4 16v2a2 2 0 0 0 2 2h2', 'M16 4h2a2 2 0 0 1 2 2v2', 'M16 20h2a2 2 0 0 0 2-2v-2'],
+    list: ['M4 4h16v16H4z', 'M9 4v16'],
+  };
+  function icon(name) {
     const svg = document.createElementNS(SVG_NS, 'svg');
     for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '18', height: '18', fill: 'none', stroke: 'currentColor',
       'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
-    for (const d of ['M4 4h16v16H4z', 'M9 4v16']) {
+    for (const d of ICONS[name]) {
       const p = document.createElementNS(SVG_NS, 'path');
       p.setAttribute('d', d);
       svg.append(p);
@@ -148,8 +153,22 @@
         el('label', { class: 'rv-check' }, resolvedBox, 'Show resolved')),
       list);
     const stage = el('div', { class: 'rv-stage' });
-    const sideBtn = el('button', { class: 'rv-btn ghost icon', type: 'button', title: 'Show or hide the artifact list',
-      'aria-label': 'Show or hide the artifact list', onclick: () => hooks.onToggleSide && hooks.onToggleSide() }, sideIcon());
+    // Folds the list away so the artifact takes the whole page, and brings it back.
+    const sideBtn = el('button', { class: 'rv-btn', type: 'button', onclick: () => {
+      if (hooks.onToggleSide) showSideState(hooks.onToggleSide());
+    } });
+    function showSideState(hidden) {
+      // On a narrow screen this button goes back to the list, so it always shows the list icon.
+      if (window.matchMedia('(max-width: 900px)').matches) {
+        sideBtn.replaceChildren(icon('list'));
+        sideBtn.title = 'Back to the list';
+        return;
+      }
+      sideBtn.replaceChildren(icon(hidden ? 'list' : 'full'), el('span', { class: 'rv-hide-narrow' }, hidden ? 'Show list' : 'Full page'));
+      sideBtn.title = hidden ? 'Show the artifact list' : 'Hide the list and show the artifact on the whole page';
+      sideBtn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+    }
+    showSideState(hooks.sideHidden ? hooks.sideHidden() : false);
     const root = el('div', { class: 'rv', role: 'region', 'aria-label': title },
       el('div', { class: 'rv-bar' },
         sideBtn,
