@@ -35,7 +35,7 @@
   .rv-stage { position: relative; background: #fff; min-width: 0; overflow: hidden; }
   .rv-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
   /* A chosen screen size: the page is laid out at that size, then scaled down to fit if needed. */
-  .rv-stage.sized { background: var(--espresso); background-image: radial-gradient(var(--rim) 1px, transparent 1px); background-size: 12px 12px; }
+  .rv-stage.sized { background: var(--espresso); }
   .rv-device { position: absolute; left: 50%; top: 50%; transform-origin: center center; background: #fff;
     box-shadow: 0 0 0 1px var(--rim-strong), 0 24px 60px -20px #000; overflow: hidden; }
   .rv-stage:not(.sized) .rv-device { position: absolute; inset: 0; left: 0; top: 0; width: auto !important; height: auto !important;

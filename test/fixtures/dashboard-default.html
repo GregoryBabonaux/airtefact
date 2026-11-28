@@ -141,7 +141,9 @@
   #app.side-hidden #sideResizer { display: none; }
   #app.side-hidden { grid-template-columns: 0 minmax(0, 1fr); }
   #app.side-hidden #side { display: none; }
-  #side { grid-column: 1; min-width: 0; overflow-y: auto; padding: 18px 14px 60px; border-right: 1px solid var(--rim); }
+  #side { grid-column: 1; min-width: 0; overflow-y: auto; padding: 18px 12px 60px; border-right: 1px solid var(--rim); }
+  /* One flat grey behind everything: no dot field, no glow. */
+  body { background-image: none; }
   #viewer { grid-column: 2; position: relative; min-width: 0; height: 100vh; }
   /* The list header is narrow: the product name keeps its room, the tagline and the New label go. */
   #side .tagline, #side .iconbtn .label { display: none; }
@@ -163,22 +165,56 @@
   #side .item-actions { justify-content: flex-start; }
   #side .menu { left: 0; right: auto; }
   #side .item.selected { border-color: var(--rose); background: var(--rose-tint); }
-  /* Compact rows: three short lines, and the row's buttons only on the selected row (or while
-     one of its menus is open), since selecting a row is what you do before acting on it. */
-  #side .items { gap: 4px; }
-  #side .item { gap: 6px; padding: 7px 10px; border-radius: var(--r-md); }
-  #side .item-line { gap: 6px; flex-wrap: nowrap; min-width: 0; }
-  #side .slug { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-  #side .badge, #side .pill { font-size: 9px; padding: 1px 4px; flex: none; }
-  #side .item-title { font-size: 12.5px; margin-top: 2px; color: var(--sand); }
+  /* List rows: two quiet lines (title with its marks, then type, date and tags). A row's buttons
+     show only once it is selected, since selecting it is what you do before acting on it. */
+  #side .items, #side .group-items { gap: 1px; }
+  #side .item { gap: 6px; padding: 7px 9px; border: 0; border-radius: var(--r-md); background: transparent; }
+  #side .item:hover { background: var(--cocoa); }
+  #side .item.selected { background: var(--cocoa-hi); }
+  #side .item-line { gap: 8px; flex-wrap: nowrap; min-width: 0; }
+  #side .slug { font-family: var(--f-sans); font-size: 13px; font-weight: 500; color: var(--sand);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
+  #side a.slug:hover, #side button.slug:hover { color: var(--cream); text-decoration: none; }
+  #side .item.selected .slug { color: var(--cream-hi); }
+  #side .item-flags { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  #side .flag { display: inline-flex; align-items: center; gap: 3px; color: var(--taupe-dim); font: 600 11px var(--f-sans);
+    background: none; border: 0; padding: 0; min-height: 0; }
+  #side .flag svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+  #side .flag.comments { color: var(--rose); cursor: pointer; }
+  #side .pill { font-size: 9px; padding: 0 4px; }
   #side .item-target { font-size: 11px; margin-top: 2px; }
-  #side .item-meta { margin-top: 4px; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
-  #side .item-meta .chip { padding: 1px 7px; font-size: 10px; flex: none; }
-  #side .time { font-size: 10px; white-space: nowrap; }
-  #side .item-actions { display: none; }
+  #side .item-meta { margin-top: 2px; gap: 7px; flex-wrap: nowrap; overflow: hidden; align-items: baseline; }
+  #side .item-meta .kind { font-family: var(--f-sans); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--taupe-dim); }
+  #side .time { font: 11px var(--f-sans); color: var(--taupe-dim); white-space: nowrap; }
+  #side .item-meta .chip, #side .item-meta .proj-tag { padding: 0; border: 0; background: none; border-radius: 0; font-size: 11px;
+    color: var(--taupe); white-space: nowrap; min-height: 0; }
+  #side .item-meta .chip:hover { color: var(--cream); }
+  #side .item-actions { display: none; gap: 2px; }
   #side .item.selected .item-actions, #side .item:has(.more.open) .item-actions { display: flex; }
-  #side .item-actions .act { min-height: 30px; padding: 3px 9px; }
-  #side .group-head { margin: 10px 0 6px; }
+  #side .item-actions .act { min-height: 24px; padding: 1px 8px; font-size: 11px; border-radius: var(--r-sm); }
+  #side .item-actions .act.copy { border-color: var(--rim-strong); color: var(--sand); }
+  #side .item-actions .act.copy:hover { background: var(--field); border-color: var(--taupe); }
+  #side .item-actions .act.more-btn { padding: 1px 7px; }
+  /* Folders. */
+  #side .group { margin-top: 6px; }
+  #side .group-head { display: flex; align-items: center; gap: 7px; width: 100%; margin: 0 0 2px; padding: 5px 6px;
+    border-radius: var(--r-md); background: none; border: 0; color: var(--cream); }
+  #side .group-head:hover { background: var(--cocoa); }
+  #side .group-icon svg { width: 15px; height: 15px; fill: none; stroke: var(--taupe); stroke-width: 1.7; stroke-linejoin: round; display: block; }
+  #side .group-name { font-size: 12.5px; font-weight: 600; flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #side .group-items { padding-left: 14px; display: flex; flex-direction: column; }
+  #side .group.collapsed .group-items { display: none; }
+  /* Tags. */
+  .tagbar { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 12px; }
+  .tagbar[hidden] { display: none; }
+  .tagfilter { display: inline-flex; align-items: center; gap: 5px; min-height: 0; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--rim); background: transparent; color: var(--taupe); font: 500 11px var(--f-sans); cursor: pointer; }
+  .tagfilter .n { color: var(--taupe-dim); font-variant-numeric: tabular-nums; }
+  .tagfilter:hover { border-color: var(--rim-strong); color: var(--cream); }
+  .tagfilter.on { background: var(--cocoa-hi); border-color: var(--taupe); color: var(--cream-hi); }
+  .tagfilter.on .n { color: var(--sand); }
+  /* The grid view does not fit a narrow list. */
+  #side .viewtoggle [data-view="grid"] { display: none; }
   #side #rows.grid { grid-template-columns: 1fr; }
   #side #drop { padding: 9px 10px; font-size: 12px; }
   #side #drop .hint { display: none; }
@@ -723,7 +759,7 @@
               <label class="f">Tags
                 <div id="tags" class="tagbox"></div>
               </label>
-              <label class="f">Project
+              <label class="f">Folder
                 <input id="project" placeholder="pick or type" list="projectOptions" autocomplete="off">
                 <datalist id="projectOptions"></datalist>
               </label>
@@ -853,6 +889,8 @@
   <input id="file" type="file" accept=".html,.htm,.jsx,.tsx,.md,.markdown,.bpmn,.pdf,.zip,.apk,.aab,.ipa" multiple hidden>
 
   <div id="results"></div>
+
+  <div id="tagbar" class="tagbar" hidden></div>
 
   <div id="list">
     <div class="section-head">
@@ -2107,24 +2145,26 @@
     const live = new Set(allItems.map((a) => a.project || ''));
     for (const k of collapsed) if (!live.has(k)) collapsed.delete(k);
     const q = ($('search').value || '').trim().toLowerCase();
-    const filtered = q ? allItems.filter((a) => matchItem(a, q)) : allItems.slice();
+    renderTagBar();
+    const filtered = allItems.filter((a) => (!q || matchItem(a, q)) && (!activeTag || (a.tags || []).includes(activeTag)));
 
     $('count').textContent = allItems.length
-      ? (q ? filtered.length + ' of ' + allItems.length
+      ? ((q || activeTag) ? filtered.length + ' of ' + allItems.length
            : allItems.length + (allItems.length === 1 ? ' artifact' : ' artifacts'))
       : '';
 
     const rows = $('rows');
     rows.innerHTML = '';
-    rows.classList.toggle('grid', viewMode === 'grid');
+    // The list is a narrow column: the grid view lays it out as a list.
+    rows.classList.remove('grid');
 
     if (!allItems.length) return showEmptyStart();
-    if (!filtered.length) return showEmpty('No matches for “' + q + '”.');
+    if (!filtered.length) return showEmpty(q ? 'No matches for “' + q + '”.' : 'Nothing tagged #' + activeTag + '.');
 
     const hasProjects = allItems.some((a) => a.project);
 
-    // Grouped view — one section per project. Only meaningful once a project is in use.
-    if (viewMode === 'grouped' && hasProjects) {
+    // Grouped view — one folder per project. Only meaningful once a project is in use.
+    if (viewMode !== 'list' && hasProjects) {
       const groups = new Map();
       for (const a of filtered) {
         const key = a.project || '';
@@ -2144,6 +2184,48 @@
     for (const a of filtered.sort(byNewest)) rows.appendChild(buildItem(a, { showProject: hasProjects }));
   }
 
+  // The tag filter: every tag in use with its count. One tag at a time; picking the active one again
+  // clears the filter.
+  let activeTag = null;
+  function renderTagBar() {
+    const bar = $('tagbar');
+    const counts = new Map();
+    for (const a of allItems) for (const t of a.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
+    if (activeTag && !counts.has(activeTag)) activeTag = null;
+    bar.hidden = counts.size === 0;
+    bar.textContent = '';
+    for (const [tag, n] of [...counts].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tagfilter' + (tag === activeTag ? ' on' : '');
+      b.setAttribute('aria-pressed', tag === activeTag ? 'true' : 'false');
+      b.title = tag === activeTag ? 'Show every artifact' : 'Show only artifacts tagged #' + tag;
+      const label = document.createElement('span');
+      label.textContent = '#' + tag;
+      const count = document.createElement('span');
+      count.className = 'n';
+      count.textContent = n;
+      b.append(label, count);
+      b.addEventListener('click', () => setTagFilter(tag === activeTag ? null : tag));
+      bar.appendChild(b);
+    }
+  }
+  function setTagFilter(tag) {
+    activeTag = tag;
+    renderList();
+  }
+
+  // A short date for the list ("28 nov."), the full timestamp on hover.
+  function shortDate(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString(undefined, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  const ICON_LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v10H6z"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const ICON_COMMENT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+
   const ts = (a) => Date.parse(a.updatedAt || a.createdAt || '') || 0;
   const byNewest = (a, b) => ts(b) - ts(a);
 
@@ -2159,9 +2241,13 @@
       caret.className = 'caret'; caret.textContent = '▾';
       head.appendChild(caret);
     }
+    const folder = document.createElement('span');
+    folder.className = 'group-icon';
+    folder.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+    head.appendChild(folder);
     const name = document.createElement('span');
     name.className = 'group-name' + (key ? '' : ' muted');
-    name.textContent = key || 'No project';
+    name.textContent = key || 'No folder';
     const count = document.createElement('span');
     count.className = 'group-count'; count.textContent = items.length;
     head.append(name, count);
@@ -2199,7 +2285,7 @@
       const nonPublic = gated(a);
       const link = document.createElement(unavailable ? 'span' : nonPublic ? 'button' : 'a');
       link.className = 'slug';
-      link.textContent = a.slug;
+      link.textContent = a.title || a.slug;
       if (!unavailable && nonPublic) {
         link.type = 'button';
         link.title = 'Show this artifact';
@@ -2223,30 +2309,33 @@
         });
       }
       item.dataset.slug = a.slug;
+      item.title = a.slug;
       if (viewer && viewer.slug === a.slug) item.classList.add('selected');
       line.appendChild(link);
-      const badge = document.createElement('span');
-      badge.className = 'badge'; badge.textContent = a.type;
-      line.appendChild(badge);
-      if (a.disabled) line.appendChild(pill('disabled'));
-      if (expired) line.appendChild(pill('expired'));
-      if (a.visibility === 'private') line.appendChild(pill('private', 'pill-lock'));
-      if (a.visibility === 'password') line.appendChild(pill('password', 'pill-lock'));
+      // Right of the title: what is worth knowing at a glance, as small marks.
+      const flags = document.createElement('span');
+      flags.className = 'item-flags';
+      if (a.disabled) flags.appendChild(pill('disabled'));
+      if (expired) flags.appendChild(pill('expired'));
       if (a.openComments) {
-        const c = pill(a.openComments + (a.openComments === 1 ? ' comment' : ' comments'));
-        c.title = 'Open review comments';
-        c.style.cursor = 'pointer';
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'flag comments';
+        c.title = a.openComments + (a.openComments === 1 ? ' open comment' : ' open comments');
+        c.innerHTML = ICON_COMMENT;
+        c.appendChild(document.createTextNode(String(a.openComments)));
         c.addEventListener('click', (e) => { e.stopPropagation(); selectArtifact(a, { comments: true }); });
-        line.appendChild(c);
+        flags.appendChild(c);
       }
+      if (a.visibility === 'private' || a.visibility === 'password') {
+        const l = document.createElement('span');
+        l.className = 'flag';
+        l.title = a.visibility === 'password' ? 'Password protected' : 'Private';
+        l.innerHTML = ICON_LOCK;
+        flags.appendChild(l);
+      }
+      line.appendChild(flags);
       body.appendChild(line);
-
-      // line 2 — title (only when it differs from the slug)
-      if (a.title && a.title !== a.slug) {
-        const t = document.createElement('div');
-        t.className = 'item-title'; t.textContent = a.title;
-        body.appendChild(t);
-      }
 
       // line 2b: where a redirect points, as plain text. The slug above already follows the
       // redirect, so one third-party navigation per row is enough. A redirect published
@@ -2273,6 +2362,10 @@
       // line 3 — project label (flat views only), tag chips, timestamp
       const meta = document.createElement('div');
       meta.className = 'item-meta';
+      const kind = document.createElement('span');
+      kind.className = 'kind';
+      kind.textContent = a.type;
+      meta.appendChild(kind);
       if (opts.showProject && a.project) {
         const pt = document.createElement('button');
         pt.type = 'button';
@@ -2283,17 +2376,20 @@
         pt.addEventListener('click', () => { $('search').value = a.project; renderList(); });
         meta.appendChild(pt);
       }
-      for (const t of a.tags || []) {
-        const chip = document.createElement('button');
-        chip.className = 'chip';
-        chip.textContent = t;
-        chip.addEventListener('click', () => { $('search').value = t; renderList(); });
-        meta.appendChild(chip);
-      }
       const time = document.createElement('span');
       time.className = 'time';
-      time.textContent = (a.updatedAt || '').slice(0, 16).replace('T', ' ');
+      time.textContent = shortDate(a.updatedAt);
+      time.title = (a.updatedAt || '').slice(0, 16).replace('T', ' ');
       meta.appendChild(time);
+      for (const t of a.tags || []) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.textContent = '#' + t;
+        chip.title = 'Show only artifacts tagged #' + t;
+        chip.addEventListener('click', (e) => { e.stopPropagation(); setTagFilter(t); });
+        meta.appendChild(chip);
+      }
       body.appendChild(meta);
 
       // actions — Copy, View, and a ⋯ menu holding everything else
@@ -2478,7 +2574,7 @@
           patchItem(a, { tags: v }, { tags: v.length ? v : undefined });
         });
 
-        menuItem(menu, 'Project…', '', async () => {
+        menuItem(menu, 'Folder…', '', async () => {
           const v = await dialog({
             title: 'Project for “' + a.slug + '”',
             body: 'Groups this artifact in the list. Pick an existing project or type a new one. Empty clears it.',
