@@ -32,8 +32,19 @@
   .rv-btn.icon { width: 34px; padding: 0; justify-content: center; }
   .rv-count { background: var(--molten); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700; line-height: 17px; }
   .rv-btn.on .rv-count { background: #fff; color: var(--molten); }
-  .rv-stage { position: relative; background: #fff; min-width: 0; }
-  .rv-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .rv-stage { position: relative; background: #fff; min-width: 0; overflow: hidden; }
+  .rv-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+  /* A chosen screen size: the page is laid out at that size, then scaled down to fit if needed. */
+  .rv-stage.sized { background: var(--espresso); background-image: radial-gradient(var(--rim) 1px, transparent 1px); background-size: 12px 12px; }
+  .rv-device { position: absolute; left: 50%; top: 50%; transform-origin: center center; background: #fff;
+    border-radius: 6px; box-shadow: 0 0 0 1px var(--rim-strong), 0 24px 60px -20px #000; overflow: hidden; }
+  .rv-device.mobile { border-radius: 18px; }
+  .rv-stage:not(.sized) .rv-device { position: absolute; inset: 0; left: 0; top: 0; width: auto !important; height: auto !important;
+    transform: none !important; border-radius: 0; box-shadow: none; }
+  .rv-size { display: inline-flex; align-items: center; gap: 4px; }
+  .rv-size select { height: 34px; padding: 0 8px; font: 500 13px var(--f-sans); border-radius: var(--r-md);
+    border: 1px solid var(--rim-strong); background: var(--field); color: var(--sand); cursor: pointer; }
+  .rv-dim { font: 12px var(--f-mono); color: var(--taupe-dim); white-space: nowrap; }
   .rv-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center;
     background: var(--espresso); color: var(--taupe); font-size: 14px; line-height: 1.6; }
   .rv-panel { border-left: 1px solid var(--rim); overflow-y: auto; padding: 12px; display: none; flex-direction: column; gap: 10px; min-width: 0; }
@@ -60,7 +71,7 @@
   @media (max-width: 900px) {
     .rv.with-panel { grid-template-columns: 1fr; grid-template-rows: 52px 1fr 45%; }
     .rv.with-panel .rv-panel { border-left: 0; border-top: 1px solid var(--rim); }
-    .rv-title span, .rv-hide-narrow { display: none; }
+    .rv-title span, .rv-hide-narrow, .rv-dim { display: none; }
   }
   `;
 
@@ -106,6 +117,27 @@
     }
     return svg;
   }
+
+  // Screen sizes to preview an artifact at, in CSS pixels, portrait first for phones and tablets.
+  const DEVICES = {
+    fit: { label: 'Fit' },
+    mobile: { label: 'Mobile', w: 375, h: 812 },
+    tablet: { label: 'Tablet', w: 768, h: 1024 },
+    laptop: { label: 'Laptop', w: 1280, h: 800 },
+    desktop: { label: 'Desktop', w: 1440, h: 900 },
+  };
+  const DEVICE_KEY = 'airtefact.device';
+  const remembered = {
+    get() {
+      try {
+        const v = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+        return v && Object.hasOwn(DEVICES, v.name) ? { name: v.name, rotated: !!v.rotated } : { name: 'fit', rotated: false };
+      } catch {
+        return { name: 'fit', rotated: false };
+      }
+    },
+    set(v) { try { localStorage.setItem(DEVICE_KEY, JSON.stringify(v)); } catch { /* applied, not remembered */ } },
+  };
 
   // Shows one artifact in `container` and returns { destroy }. `options.showComments` opens the
   // comment panel straight away; `hooks.onClose` runs when the viewer's close button is pressed,
@@ -153,6 +185,43 @@
         el('label', { class: 'rv-check' }, resolvedBox, 'Show resolved')),
       list);
     const stage = el('div', { class: 'rv-stage' });
+    const device = el('div', { class: 'rv-device' });
+    let size = remembered.get();
+    const sizeSelect = el('select', { title: 'Screen size', 'aria-label': 'Screen size', onchange: () => {
+      size = { name: sizeSelect.value, rotated: size.rotated };
+      remembered.set(size);
+      applySize();
+    } }, ...Object.entries(DEVICES).map(([name, d]) =>
+      el('option', { value: name }, d.w ? `${d.label} · ${d.w}` : d.label)));
+    sizeSelect.value = size.name;
+    const rotateBtn = el('button', { class: 'rv-btn icon', type: 'button', title: 'Portrait / landscape', 'aria-label': 'Portrait / landscape',
+      onclick: () => { size = { ...size, rotated: !size.rotated }; remembered.set(size); applySize(); } }, '⟲');
+    const dimLabel = el('span', { class: 'rv-dim' });
+    const sizeControls = el('span', { class: 'rv-size' }, sizeSelect, rotateBtn, dimLabel);
+
+    // Lay the frame out at the chosen size and scale it to the room the stage has, leaving a
+    // margin around it. "Fit" fills the stage like before.
+    function applySize() {
+      const d = DEVICES[size.name];
+      const sized = !!d.w;
+      stage.classList.toggle('sized', sized);
+      rotateBtn.style.display = sized ? '' : 'none';
+      if (!sized) {
+        dimLabel.textContent = '';
+        return;
+      }
+      const w = size.rotated ? d.h : d.w;
+      const h = size.rotated ? d.w : d.h;
+      const room = stage.getBoundingClientRect();
+      const scale = Math.min(1, (room.width - 32) / w, (room.height - 32) / h);
+      device.classList.toggle('mobile', size.name === 'mobile' || size.name === 'tablet');
+      device.style.width = w + 'px';
+      device.style.height = h + 'px';
+      device.style.transform = `translate(-50%, -50%) scale(${Math.max(scale, 0.05)})`;
+      dimLabel.textContent = `${w} × ${h}` + (scale < 1 ? ` · ${Math.round(scale * 100)} %` : '');
+    }
+    const resizeWatch = new ResizeObserver(() => applySize());
+    resizeWatch.observe(stage);
     // Folds the list away so the artifact takes the whole page, and brings it back.
     const sideBtn = el('button', { class: 'rv-btn', type: 'button', onclick: () => {
       if (hooks.onToggleSide) showSideState(hooks.onToggleSide());
@@ -173,6 +242,7 @@
       el('div', { class: 'rv-bar' },
         sideBtn,
         el('div', { class: 'rv-title' }, el('h2', {}, title), title !== slug ? el('span', {}, slug) : null),
+        sizeControls,
         reviewable ? commentBtn : null,
         reviewable ? panelBtn : null,
         el('a', { class: 'rv-btn', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open in a new tab' },
@@ -199,9 +269,12 @@
         sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads',
         allow: 'fullscreen; clipboard-write',
       });
-      stage.append(frame);
+      device.append(frame);
+      stage.append(device);
     }
+    if (!frame) sizeControls.style.display = 'none';
     container.append(root);
+    applySize();
 
     // Nothing goes to the frame before its bridge says it is there: until then the frame may
     // still hold about:blank, or a page that is not the artifact at all.
@@ -375,6 +448,7 @@
       if (timer) clearInterval(timer);
       window.removeEventListener('message', onMessage);
       document.removeEventListener('keydown', onKey);
+      resizeWatch.disconnect();
       root.remove();
     }
 

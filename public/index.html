@@ -1523,6 +1523,16 @@
     if (location.hash !== hash) history.replaceState(null, '', hash);
   }
 
+  // A hash typed by hand, or reached with back and forward, picks the artifact too.
+  window.addEventListener('hashchange', () => {
+    const m = location.hash.match(/^#a=([^&]+)/);
+    if (!m) { if (viewer) closeViewer(); return; }
+    const slug = decodeURIComponent(m[1]);
+    if (viewer && viewer.slug === slug) return;
+    const wanted = allItems.find((x) => x.slug === slug);
+    if (wanted) selectArtifact(wanted);
+  });
+
   // Open the artifact the hash names once the list has loaded, and close the viewer when the
   // artifact it shows is no longer in the list (deleted, renamed).
   function syncViewerWithList() {
