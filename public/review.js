@@ -37,10 +37,9 @@
   /* A chosen screen size: the page is laid out at that size, then scaled down to fit if needed. */
   .rv-stage.sized { background: var(--espresso); background-image: radial-gradient(var(--rim) 1px, transparent 1px); background-size: 12px 12px; }
   .rv-device { position: absolute; left: 50%; top: 50%; transform-origin: center center; background: #fff;
-    border-radius: 6px; box-shadow: 0 0 0 1px var(--rim-strong), 0 24px 60px -20px #000; overflow: hidden; }
-  .rv-device.mobile { border-radius: 18px; }
+    box-shadow: 0 0 0 1px var(--rim-strong), 0 24px 60px -20px #000; overflow: hidden; }
   .rv-stage:not(.sized) .rv-device { position: absolute; inset: 0; left: 0; top: 0; width: auto !important; height: auto !important;
-    transform: none !important; border-radius: 0; box-shadow: none; }
+    transform: none !important; box-shadow: none; }
   .rv-size { display: inline-flex; align-items: center; gap: 4px; }
   .rv-size select { height: 34px; padding: 0 8px; font: 500 13px var(--f-sans); border-radius: var(--r-md);
     border: 1px solid var(--rim-strong); background: var(--field); color: var(--sand); cursor: pointer; }
@@ -214,7 +213,6 @@
       const h = size.rotated ? d.w : d.h;
       const room = stage.getBoundingClientRect();
       const scale = Math.min(1, (room.width - 32) / w, (room.height - 32) / h);
-      device.classList.toggle('mobile', size.name === 'mobile' || size.name === 'tablet');
       device.style.width = w + 'px';
       device.style.height = h + 'px';
       device.style.transform = `translate(-50%, -50%) scale(${Math.max(scale, 0.05)})`;
