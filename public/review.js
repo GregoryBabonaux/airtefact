@@ -245,7 +245,8 @@
         reviewable ? panelBtn : null,
         el('a', { class: 'rv-btn', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open in a new tab' },
           el('span', { class: 'rv-hide-narrow' }, 'Open'), '↗'),
-        el('button', { class: 'rv-btn ghost icon', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => hooks.onClose && hooks.onClose() }, '✕')),
+        el('button', { class: 'rv-btn', type: 'button', title: 'Close this artifact and go back to the home page', 'aria-label': 'Close',
+          onclick: () => hooks.onClose && hooks.onClose() }, '✕', el('span', { class: 'rv-hide-narrow' }, 'Close'))),
       stage,
       panel);
 

@@ -155,11 +155,34 @@
   /* When the list is narrowed past the room for both, the actions drop under the name. */
   #side header { gap: 8px; row-gap: 10px; flex-wrap: wrap; }
   #side .brand { flex: 1 1 100px; }
-  .viewer-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px;
-    color: var(--taupe-dim); font-size: 14px; text-align: center; padding: 24px; }
-  .viewer-empty svg { width: 44px; height: 44px; fill: none; stroke: var(--rim-strong); stroke-width: 1.5; }
-  .viewer-empty p { margin: 0; }
-  #viewer.active .viewer-empty { display: none; }
+  /* Home, in the main area while no artifact is open. */
+  .home { position: absolute; inset: 0; overflow-y: auto; display: flex; justify-content: center; padding: 64px 24px; }
+  #viewer.active .home { display: none; }
+  .home-inner { width: 100%; max-width: 620px; }
+  .home-title { margin: 0; font-family: var(--f-display); font-size: 30px; letter-spacing: -.02em; color: var(--cream); }
+  .home-sub { margin: 8px 0 28px; color: var(--taupe); font-size: 14px; line-height: 1.55; }
+  .home-drop { display: grid; justify-items: center; gap: 6px; padding: 38px 20px; border: 1.5px dashed var(--rim-strong);
+    border-radius: var(--r-lg); color: var(--taupe); text-align: center; cursor: pointer; transition: border-color .12s, background .12s; }
+  .home-drop:hover, .home-drop.over { border-color: var(--taupe); background: var(--cocoa); }
+  .home-drop svg { width: 28px; height: 28px; fill: none; stroke: var(--taupe); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 4px; }
+  .home-drop strong { color: var(--sand); font-size: 15px; font-weight: 600; }
+  .home-drop span { font-size: 12px; color: var(--taupe-dim); }
+  .home-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .home-btn { padding: 8px 14px; font-size: 13px; font-weight: 500; border-radius: var(--r-md); border: 1px solid var(--rim-strong);
+    background: var(--field); color: var(--sand); }
+  .home-btn:hover { filter: none; border-color: var(--taupe); color: var(--cream); background: var(--cocoa-hi); }
+  .home-btn.primary { background: var(--cream); border-color: var(--cream); color: var(--espresso); }
+  .home-btn.primary:hover { background: var(--cream-hi); color: var(--espresso); }
+  .home-mcp { margin: 14px 0 0; font-size: 12px; color: var(--taupe-dim); }
+  .home-mcp code { font-family: var(--f-mono, monospace); color: var(--taupe); background: var(--field); padding: 1px 6px; border-radius: var(--r-sm); }
+  .home-recent { margin-top: 40px; }
+  .home-recent[hidden] { display: none; }
+  .home-recent h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--taupe-dim); }
+  .home-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-md);
+    background: transparent; color: var(--sand); text-align: left; font-weight: 400; }
+  .home-row:hover { filter: none; background: var(--cocoa); color: var(--cream); }
+  .home-row .t { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-row .m { font-size: 11px; color: var(--taupe-dim); white-space: nowrap; }
   /* In the narrow list a row stacks its actions under its text. */
   #side .item { flex-direction: column; align-items: stretch; gap: 8px; padding: 11px 12px; cursor: pointer; }
   #side .item-actions { justify-content: flex-start; }
@@ -897,9 +920,26 @@
 </aside>
 <div id="sideResizer" role="separator" aria-orientation="vertical" aria-label="Resize the artifact list" title="Drag to resize, double-click to reset" tabindex="0"></div>
 <main id="viewer">
-  <div class="viewer-empty">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M9 4v16"/></svg>
-    <p>Select an artifact in the list to view it here.</p>
+  <!-- Home: what the main area shows when no artifact is open. -->
+  <div class="home" id="home">
+    <div class="home-inner">
+      <h1 class="home-title">{{PRODUCT}}</h1>
+      <p class="home-sub">Pages your agents publish, ready to view, review and share. Pick one in the list, or add a new one.</p>
+      <div class="home-drop" id="homeDrop" role="button" tabindex="0" aria-label="Upload files to publish">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+        <strong>Drop files here to publish</strong>
+        <span>or click to browse · .html .jsx .tsx .md .bpmn .pdf .zip, or an app build</span>
+      </div>
+      <div class="home-actions">
+        <button type="button" class="home-btn primary" id="homeNew">Paste a new artifact</button>
+        <button type="button" class="home-btn" id="homeKeys">API keys for agents</button>
+      </div>
+      <p class="home-mcp">Agents publish over MCP at <code id="homeMcpUrl"></code> with an API key.</p>
+      <section class="home-recent" id="homeRecentBox" hidden>
+        <h2>Recent</h2>
+        <div id="homeRecent"></div>
+      </section>
+    </div>
   </div>
 </main>
 </div>
@@ -1212,6 +1252,10 @@
 
   const drop = $('drop');
   drop.addEventListener('click', () => $('file').click());
+  // The home page's drop zone: a click browses; a drop anywhere on the page already publishes.
+  const homeDrop = $('homeDrop');
+  homeDrop.addEventListener('click', () => $('file').click());
+  homeDrop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
   $('file').addEventListener('change', () => {
     [...$('file').files].forEach(publishFile);
     $('file').value = '';
@@ -1222,16 +1266,18 @@
     e.preventDefault();
     dragDepth++;
     drop.classList.add('over');
+    homeDrop.classList.add('over');
   });
   document.addEventListener('dragleave', (e) => {
     e.preventDefault();
-    if (--dragDepth <= 0) { dragDepth = 0; drop.classList.remove('over'); }
+    if (--dragDepth <= 0) { dragDepth = 0; drop.classList.remove('over'); homeDrop.classList.remove('over'); }
   });
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', (e) => {
     e.preventDefault();
     dragDepth = 0;
     drop.classList.remove('over');
+    homeDrop.classList.remove('over');
     if ($('app').style.display === 'none' || !$('app').style.display) return;
     [...e.dataTransfer.files].forEach(publishFile);
   });
@@ -1753,6 +1799,7 @@
       allItems = await res.json();
       refreshProjectOptions();
       renderList();
+      renderHome();
       syncViewerWithList();
     } catch {
       if (rows) rows.querySelectorAll('.skel').forEach((s) => s.remove());
@@ -2198,6 +2245,29 @@
   function setTagFilter(tag) {
     activeTag = tag;
     renderList();
+  }
+
+  // The home page's recent artifacts, newest first.
+  function renderHome() {
+    const box = $('homeRecent');
+    const recent = allItems.slice().sort(byNewest).slice(0, 8);
+    $('homeRecentBox').hidden = recent.length === 0;
+    box.textContent = '';
+    for (const a of recent) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'home-row';
+      row.title = a.slug;
+      const t = document.createElement('span');
+      t.className = 't';
+      t.textContent = a.title || a.slug;
+      const m = document.createElement('span');
+      m.className = 'm';
+      m.textContent = [a.project, a.type, shortDate(a.updatedAt)].filter(Boolean).join(' · ');
+      row.append(t, m);
+      row.addEventListener('click', () => selectArtifact(a));
+      box.appendChild(row);
+    }
   }
 
   // A short date for the list ("28 nov."), the full timestamp on hover.
@@ -3098,6 +3168,11 @@
   $('newBtn').addEventListener('click', () => { exitDuplicateMode(); togglePop('compose'); });
   $('settingsBtn').addEventListener('click', () => togglePop('settings'));
   $('keysBtn').addEventListener('click', () => { togglePop('keys'); loadKeys(); });
+  // stopPropagation: the click that opens a popover from the home page must not also count as the
+  // outside click that closes it.
+  $('homeNew').addEventListener('click', (e) => { e.stopPropagation(); openPaste(); });
+  $('homeKeys').addEventListener('click', (e) => { e.stopPropagation(); togglePop('keys'); loadKeys(); });
+  $('homeMcpUrl').textContent = location.origin + '/mcp';
   $('searchBtn').addEventListener('click', () => toggleSearch());
   $('browseLink').addEventListener('click', (e) => { e.preventDefault(); $('file').click(); });
   $('scrim').addEventListener('click', closePops);
