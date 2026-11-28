@@ -15,6 +15,7 @@ DELETE /api/artifacts/:slug                                                  →
 GET    /api/artifacts        list (?tag= and/or ?project= to filter)         → [...]   [read]
 GET    /api/artifacts/:slug/link  mint a fresh share link, no mutation       → {url, visibility}   [read]
 GET    /api/artifacts/:slug/qr    QR code for the canonical URL (?format=svg|png&scale=&margin=) → image   [read]
+GET    /api/artifacts/:slug/download  the artifact as a .zip: html as index.html; jsx/tsx as source + baked index.html; md, bpmn, pdf and app builds as index.<ext>; a zip site with every file (sites deployed before this route existed answer 404 until redeployed); redirect → 400   [read]
 GET    /api/config                                                           → {frame: {enabled, default}, md: {font, width, size, theme}, branding: {productName, logoUrl, faviconUrl, accentColor, footerText}, baseUrl}   [read]
 PUT    /api/config           {frame?: {enabled?, default?}, md?: {font?, width?, size?, theme?}, branding?: {productName?, logoUrl?, faviconUrl?, accentColor?, footerText?}} → updated config   [full]
 GET    /a/:slug              rendered artifact, framed when active (public unless private/password)

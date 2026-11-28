@@ -766,6 +766,14 @@ function extractSiteFiles(zip) {
 
 const ZIP_TOO_BIG = 'zip uncompressed size exceeds 100 MB';
 
+// A zip site's files rebuilt into one archive at deploy time, read back by the download route.
+const SITE_ARCHIVE = 'site.zip';
+function siteArchive(files) {
+  const zip = new AdmZip();
+  for (const { relPath, data } of files) zip.addFile(relPath, data);
+  return zip.toBuffer();
+}
+
 // Chained on the target slug like every other write: the 409 below is a read followed by a
 // write, so a zip deploy and an inline publish naming one slug both used to answer 201 and the
 // loser's bytes stayed on disk with nothing serving them.
@@ -808,6 +816,9 @@ async function storeZipArtifact(buffer, finalSlug, { title, description, ogImage
   for (const { relPath, data } of files) {
     await storage.put(`${finalSlug}/site/${relPath}`, data);
   }
+  // The Storage interface cannot list a prefix, so the download route could not find site/
+  // files again on its own. Keep a clean archive of exactly what was extracted beside them.
+  await storage.put(`${finalSlug}/${SITE_ARCHIVE}`, siteArchive(files), { contentType: 'application/zip' });
   const meta = {
     slug: finalSlug,
     type: 'zip',
@@ -2314,6 +2325,51 @@ app.get('/api/artifacts/:slug/link', requireAuth('read'), async (req, res, next)
     next(err);
   }
 });
+
+// The artifact as a .zip, holding what was published and nothing the server adds when serving
+// it. Read scope without CSRF, like the QR route: the dashboard starts it as a plain <a download>
+// navigation, which cannot carry a header, and a download changes nothing.
+app.get('/api/artifacts/:slug/download', requireAuth('read', { csrf: false }), async (req, res, next) => {
+  try {
+    const { slug } = req.params;
+    const meta = SLUG_RE.test(slug) ? await readMeta(slug) : null;
+    if (!meta) throw new ApiError(404, `slug "${slug}" not found`);
+    const archive = await buildDownload(meta);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${slug}.zip"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.send(archive);
+  } catch (err) {
+    next(err);
+  }
+});
+
+async function buildDownload(meta) {
+  const { slug, type } = meta;
+  if (type === 'zip') {
+    const stored = await storage.getBuffer(`${slug}/${SITE_ARCHIVE}`);
+    if (!stored) throw new ApiError(404, 'this zip site was deployed before downloads existed; redeploy it to enable the download');
+    return stored;
+  }
+  if (type === 'redirect') throw new ApiError(400, 'a redirect has no content to download');
+  if (!Object.hasOwn(SOURCE_EXT, type)) throw new ApiError(404, `slug "${slug}" not found`);
+  const ext = SOURCE_EXT[type];
+  const source = await storage.getBuffer(`${slug}/source.${ext}`);
+  if (!source) throw new ApiError(404, `slug "${slug}" not found`);
+  const zip = new AdmZip();
+  if (type === 'jsx' || type === 'tsx') {
+    // The source, plus the page baked from it, which opens in a browser on its own.
+    zip.addFile(`source.${ext}`, source);
+    const page = await storage.getBuffer(`${slug}/index.html`);
+    if (page) zip.addFile('index.html', page);
+  } else {
+    zip.addFile(`index.${ext}`, source);
+  }
+  return zip.toBuffer();
+}
 
 // A QR code for the artifact's canonical URL. Canonical, not the share link: a capability
 // token expires and can be revoked, and a printed code cannot be reissued, so a QR that

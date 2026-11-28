@@ -2319,6 +2319,14 @@
         menuItem(menu, 'Duplicate…', '', () => openDuplicate(a));
 
         menuItem(menu, 'QR code…', '', () => openQr(a));
+        if (a.type !== 'redirect') menuItem(menu, 'Download .zip', '', () => {
+          const link = document.createElement('a');
+          link.href = '/api/artifacts/' + encodeURIComponent(a.slug) + '/download';
+          link.download = a.slug + '.zip';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        });
 
         // A redirect answers 301 with no page of its own, so a frame around one either lands on
         // the target site or comes up empty when that site refuses to be framed. There is
