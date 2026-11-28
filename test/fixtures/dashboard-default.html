@@ -163,9 +163,27 @@
   #side .item-actions { justify-content: flex-start; }
   #side .menu { left: 0; right: auto; }
   #side .item.selected { border-color: var(--rose); background: var(--rose-tint); }
+  /* Compact rows: three short lines, and the row's buttons only on the selected row (or while
+     one of its menus is open), since selecting a row is what you do before acting on it. */
+  #side .items { gap: 4px; }
+  #side .item { gap: 6px; padding: 7px 10px; border-radius: var(--r-md); }
+  #side .item-line { gap: 6px; flex-wrap: nowrap; min-width: 0; }
+  #side .slug { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+  #side .badge, #side .pill { font-size: 9px; padding: 1px 4px; flex: none; }
+  #side .item-title { font-size: 12.5px; margin-top: 2px; color: var(--sand); }
+  #side .item-target { font-size: 11px; margin-top: 2px; }
+  #side .item-meta { margin-top: 4px; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+  #side .item-meta .chip { padding: 1px 7px; font-size: 10px; flex: none; }
+  #side .time { font-size: 10px; white-space: nowrap; }
+  #side .item-actions { display: none; }
+  #side .item.selected .item-actions, #side .item:has(.more.open) .item-actions { display: flex; }
+  #side .item-actions .act { min-height: 30px; padding: 3px 9px; }
+  #side .group-head { margin: 10px 0 6px; }
   #side #rows.grid { grid-template-columns: 1fr; }
-  #side #drop { padding: 18px 12px; }
-  #side #drop .hint { font-size: 11px; }
+  #side #drop { padding: 9px 10px; font-size: 12px; }
+  #side #drop .hint { display: none; }
+  #side .section-head { margin-bottom: 8px; }
+  #side .section-head .count { white-space: nowrap; }
   /* Popovers open over the viewer rather than off the left edge of the screen. */
   #side .popover { position: fixed; top: 70px; left: 14px; right: auto; transform-origin: top left; max-height: calc(100vh - 86px); overflow-y: auto; }
   #side .popover::before { display: none; }
