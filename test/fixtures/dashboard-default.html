@@ -72,7 +72,7 @@
     font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
     transition: border-color .12s, background .12s, color .12s;
   }
-  input[type=file]:hover::file-selector-button { border-color: var(--rose); color: var(--cream); }
+  input[type=file]:hover::file-selector-button { border-color: var(--taupe); color: var(--cream); }
   input::placeholder, textarea::placeholder { color: var(--taupe-dim); }
   /* selects: drop native chrome, draw one consistent molten-neutral chevron */
   select {
@@ -96,7 +96,7 @@
     font-family: inherit; cursor: pointer;
     transition: background .2s ease, box-shadow .2s ease;
   }
-  button:hover { background: var(--rose); box-shadow: 0 0 28px rgba(240, 80, 42, .35); }
+  button:hover { filter: brightness(1.08); }
   button.busy { opacity: .65; pointer-events: none; box-shadow: none; }
 
   /* anvil glyph, molten on forge, same mark as anvilnine.com */
@@ -134,7 +134,7 @@
   #sideResizer { position: fixed; top: 0; bottom: 0; left: var(--side-w, 320px); width: 9px; margin-left: -5px;
     cursor: col-resize; z-index: 30; touch-action: none; }
   #sideResizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .12s; }
-  #sideResizer:hover::after, #app.resizing #sideResizer::after { background: var(--rose); width: 2px; left: 3px; }
+  #sideResizer:hover::after, #app.resizing #sideResizer::after { background: var(--taupe-dim); width: 2px; left: 3px; }
   #app.resizing, #app.resizing * { cursor: col-resize; user-select: none; }
   /* The frame would swallow the pointer while the handle is dragged over it. */
   #app.resizing iframe { pointer-events: none; }
@@ -164,7 +164,6 @@
   #side .item { flex-direction: column; align-items: stretch; gap: 8px; padding: 11px 12px; cursor: pointer; }
   #side .item-actions { justify-content: flex-start; }
   #side .menu { left: 0; right: auto; }
-  #side .item.selected { border-color: var(--rose); background: var(--rose-tint); }
   /* List rows: two quiet lines (title with its marks, then type, date and tags). A row's buttons
      show only once it is selected, since selecting it is what you do before acting on it. */
   #side .items, #side .group-items { gap: 1px; }
@@ -252,7 +251,7 @@
     transition: border-color .15s, background .15s, color .15s;
   }
   #drop:hover { border-color: var(--taupe); }
-  #drop.over { border-color: var(--rose); background: var(--rose-tint); color: var(--sand); }
+  #drop.over { border-color: var(--taupe); background: var(--cocoa-hi); color: var(--sand); }
   #drop strong { color: var(--sand); font-weight: 600; }
   #drop .hint { font-size: 12px; margin-top: 8px; color: var(--taupe-dim); }
 
@@ -280,9 +279,9 @@
   .iconbtn:active { transform: translateY(1px); }
   .iconbtn .ic { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .iconbtn.primary { color: var(--cream); }
-  .iconbtn.primary:hover { background: var(--rose-tint); border-color: var(--rose); color: var(--cream); box-shadow: 0 0 22px rgba(240, 80, 42, .28); }
+  .iconbtn.primary:hover { background: var(--cocoa-hi); border-color: var(--rim-strong); color: var(--cream); }
   .iconbtn .label { font-size: 13px; font-weight: 600; padding-right: 3px; }
-  .iconbtn.on { color: var(--cream); border-color: var(--rose); background: var(--rose-tint); box-shadow: 0 0 16px rgba(240, 80, 42, .22); }
+  .iconbtn.on { color: var(--cream); border-color: var(--taupe-dim); background: var(--cocoa-hi); }
   @media (max-width: 560px) { .iconbtn .label { display: none; } .iconbtn.primary { padding: 0 9px; } }
 
   /* ---- anchored dropdown popover ---- */
@@ -382,7 +381,6 @@
   input[type=checkbox]:hover { border-color: var(--taupe); }
   input[type=checkbox]:checked {
     background: var(--molten); border-color: var(--molten);
-    box-shadow: 0 0 12px rgba(240, 80, 42, .3);
   }
   input[type=checkbox]:checked::after {
     content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px;
@@ -462,7 +460,7 @@
     color: var(--cream); background: var(--cocoa-hi); border: 1px solid var(--rim-soft);
     border-radius: var(--r-md); padding: 2px 10px; cursor: pointer; transition: .12s;
   }
-  .proj-tag:hover { border-color: var(--rose); color: var(--cream-hi); }
+  .proj-tag:hover { border-color: var(--taupe); color: var(--cream-hi); }
   .proj-tag svg { width: 11px; height: 11px; stroke: var(--taupe); stroke-width: 2; fill: none; }
 
   #rows.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(240px, 28vw, 300px), 1fr)); gap: 12px; }
@@ -504,7 +502,7 @@
     font-size: 11px; font-weight: 500; cursor: pointer; transition: .12s;
   }
   .chip:hover { color: var(--sand); border-color: var(--taupe); background: var(--field); }
-  .chip.active { border-color: var(--rose); color: var(--cream); background: var(--rose-tint); }
+  .chip.active { border-color: var(--taupe); color: var(--cream); background: var(--cocoa-hi); }
 
   /* tag editor — type to add a chip, × to remove */
   .tagbox {
@@ -537,7 +535,7 @@
   }
   .act:hover { color: var(--sand); background: var(--field); border-color: var(--rim); }
   .act.copy { color: var(--cream); border-color: var(--rim); }
-  .act.copy:hover { background: var(--rose-tint); border-color: var(--rose); color: var(--cream); }
+  .act.copy:hover { background: var(--field); border-color: var(--taupe); color: var(--cream); }
   .act.del { color: var(--brick); }
   .act.del:hover { background: var(--danger-bg); border-color: var(--danger-rim); color: var(--brick); }
 
@@ -561,12 +559,7 @@
   /* hover: a clean raise (lighter than the menu, so it reads lifted) plus a
      crisp molten accent bar. No translucent fill, which muddied over the dark. */
   .menu .act:hover { background: var(--rim-strong); color: var(--cream); }
-  .menu .act:hover::after {
-    content: ""; position: absolute; left: 3px; top: 6px; bottom: 6px;
-    width: 2px; border-radius: 2px; background: var(--molten);
-  }
   .menu .act.del:hover { background: var(--danger-bg); color: var(--brick); }
-  .menu .act.del:hover::after { background: var(--danger-rim); }
 
   .empty { padding: 26px; text-align: center; color: var(--taupe-dim); font-size: 13px; border: 1px dashed var(--rim-soft); border-radius: var(--r-lg); }
 

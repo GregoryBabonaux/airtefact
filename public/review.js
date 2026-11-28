@@ -25,13 +25,13 @@
   .rv-btn { font: 500 13px var(--f-sans); height: 34px; padding: 0 12px; border-radius: var(--r-md); border: 1px solid var(--rim-strong);
     background: var(--field); color: var(--sand); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
   .rv-btn:hover { border-color: var(--taupe); color: var(--cream); }
-  .rv-btn.on { background: var(--molten); border-color: var(--molten); color: #fff; }
+  .rv-btn.on { background: var(--cocoa-hi); border-color: var(--taupe); color: var(--cream-hi); }
   .rv-btn.small { height: 28px; padding: 0 9px; font-size: 12px; }
   .rv-btn.ghost { background: transparent; border-color: transparent; color: var(--taupe); }
   .rv-btn.ghost:hover { border-color: var(--rim); }
   .rv-btn.icon { width: 34px; padding: 0; justify-content: center; }
   .rv-count { background: var(--molten); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 11px; font-weight: 700; line-height: 17px; }
-  .rv-btn.on .rv-count { background: #fff; color: var(--molten); }
+
   .rv-stage { position: relative; background: #fff; min-width: 0; overflow: hidden; }
   .rv-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
   /* A chosen screen size: the page is laid out at that size, then scaled down to fit if needed. */
