@@ -2935,7 +2935,7 @@ function createMcpServer(scopes = SCOPES, keyId = null, principal = null) {
     {
       title: 'Update artifact',
       description:
-        'Rewrite an existing artifact by slug. Only type resets when omitted: it becomes html, and changing the type deletes the files the old type owned, so pass it on every update of a jsx, tsx, md, bpmn, pdf or redirect artifact. A pdf refuses the update outright when type is omitted, because its bytes cannot be rebuilt from a reply. Every other field, title included, keeps its current value. Returns the share URL, tokened for private and password artifacts.',
+        'Rewrite an existing artifact by slug. Only type resets when omitted: it becomes html, and changing the type deletes the files the old type owned, so pass it on every update of a jsx, tsx, md, bpmn, pdf or redirect artifact. A pdf refuses the update outright when type is omitted, because its bytes cannot be rebuilt from a reply. Every other field, title included, keeps its current value. Returns the share URL, tokened for private and password artifacts. An update keeps the artifact\'s server-side data store (documents the page saved under /a/<slug>/_db on private and password artifacts); see get_artifact_data for how a page uses it.',
       inputSchema: {
         slug: z.string(),
         content: z.string(),
@@ -3219,10 +3219,16 @@ function createMcpServer(scopes = SCOPES, keyId = null, principal = null) {
     {
       title: 'Read an artifact data store',
       description:
-        'Read the documents a private or password artifact keeps in its server-side data store (see publish_artifact). ' +
+        'Read the server-side data store of a private or password artifact: JSON documents its page saved, shared by every ' +
+        'device and viewer that can open the artifact (use it instead of localStorage for a checklist, a poll, a tracker). ' +
         'Without collection: the collections as [{name, count}]. With collection: its documents as ' +
         '[{id, data, createdAt, updatedAt}], optionally filtered by where (field equalities) and sorted by sort ' +
-        '(a field, createdAt or updatedAt, "-" prefix for descending).',
+        '(a field, createdAt or updatedAt, "-" prefix for descending). ' +
+        'How a page writes it, same origin, Content-Type: application/json: const base = ' +
+        "location.pathname.split('/').slice(0, 3).join('/') + '/_db'; GET base + '/<collection>' lists (query: where=<JSON>, " +
+        "sort, limit, offset) as {docs}; POST base + '/<collection>' with {data, id?} adds; PUT, PATCH (merge, null removes " +
+        "a field) and DELETE base + '/<collection>/<id>'. Documents are JSON objects up to 64 kB, 5 MB per artifact; keep " +
+        'one document per item so two devices never overwrite each other. Public artifacts have no data store.',
       inputSchema: {
         slug: z.string(),
         collection: z.string().optional(),

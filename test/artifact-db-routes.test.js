@@ -120,6 +120,25 @@ test('deleting an artifact deletes its data, renaming carries it', async (t) => 
   assert.deepEqual(JSON.parse(fresh.text), []);
 });
 
+test('an agent learns about the data store from the tools alone', async (t) => {
+  const srv = await startServer();
+  t.after(() => srv.stop());
+  const res = await srv.api('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { Accept: 'application/json, text/event-stream' });
+  const raw = await res.text();
+  const json = raw.trimStart().startsWith('{') ? JSON.parse(raw)
+    : JSON.parse(raw.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join(''));
+  const describe = (name) => json.result.tools.find((tool) => tool.name === name).description;
+  // Each of these can be the only tool an agent reads before writing a page, so each says where
+  // the store lives on its own instead of pointing at another tool.
+  for (const name of ['publish_artifact', 'get_artifact_data']) {
+    assert.match(describe(name), /\/_db/, `${name} names the /_db routes`);
+    assert.match(describe(name), /POST/, `${name} says how to add a document`);
+    assert.match(describe(name), /application\/json/, `${name} says the body is JSON`);
+  }
+  assert.match(describe('update_artifact'), /\/_db/, 'update_artifact mentions the data store');
+});
+
 test('an agent reads an artifact data over MCP', async (t) => {
   const srv = await startServer();
   t.after(() => srv.stop());
