@@ -7,7 +7,7 @@ services:
   airtefact:
     build: .
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"   # loopback only: this local setup is plain HTTP
     env_file: .env.docker
     environment:
       BASE_URL: http://art.dev.localhost:3000

@@ -1,7 +1,13 @@
 node_modules
 data
 .env
+.env.*
+!.env.example
+!.env.docker.example
 .git
 .DS_Store
 examples
 test
+.claude
+.superpowers
+docs/superpowers
