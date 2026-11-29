@@ -24,6 +24,7 @@ Every tool the server registers. `?` marks an optional argument.
 | `enable_artifact` | `slug` | confirmation |
 | `list_artifacts` | `tag?`, `project?` | JSON list |
 | `get_artifact_source` | `slug` | JSON `{slug, type, title}`, then the source |
+| `get_artifact_data` | `slug`, `collection?`, `where?`, `sort?`, `limit?` | JSON: the artifact's data store collections `[{name, count}]`, or one collection's documents |
 | `delete_artifact` | `slug` | confirmation |
 | `list_comments` | `slug?`, `status?` (`open` by default, `resolved`, `all`) | JSON: one artifact's threads, or `[{slug, title, threads}]` across artifacts when `slug` is left out |
 | `reply_comment` | `slug`, `comment_id`, `body` | the thread |

@@ -50,6 +50,7 @@ import { ApiError, clientFacingError } from './lib/errors.js';
 import { createWriteQueue, WRITE_CEILING_MS } from './lib/write-queue.js';
 import { artifactExpired } from './lib/expiry.js';
 import { qrPng, qrSvg } from './lib/qr.js';
+import { createArtifactDb } from './lib/artifact-db.js';
 import {
   COMMENTS_KEY, parseStore, serializeStore, addThread, addReply, setStatus, deleteThread,
   filterThreads, openCount, authorFor, injectBridge,
@@ -100,6 +101,10 @@ const DASHBOARD_URL = (process.env.DASHBOARD_URL || BASE_URL).replace(/\/$/, '')
 const ARTIFACT_ORIGIN = new URL(BASE_URL).origin;
 const DASHBOARD_ORIGIN = new URL(DASHBOARD_URL).origin;
 const API_KEY = process.env.ARTIFACTS_API_KEY;
+// Documents that artifact pages keep on the server (see lib/artifact-db.js). One SQLite file under
+// the data directory, whichever storage backend holds the artifacts themselves.
+const artifactDb = createArtifactDb(process.env.ARTIFACT_DB_PATH
+  || path.join(path.resolve(process.env.DATA_DIR || '/data'), 'artifact-data.sqlite'));
 const TRUST_PROXY = (process.env.TRUST_PROXY || 'none').toLowerCase(); // none | cloudflare | xff
 
 if (!API_KEY) {
@@ -1601,6 +1606,7 @@ async function applyPatch(slug, patch, newSlug) {
   let activeSlug = slug;
   if (renaming) {
     await storage.move(slug, newSlug);
+    artifactDb.rename(slug, newSlug);
     meta.slug = newSlug;
     activeSlug = newSlug;
   }
@@ -1657,6 +1663,7 @@ async function removeArtifact(slug) {
   }
   await storage.deleteSlug(slug);
   await storage.flush?.();
+  artifactDb.clear(slug);
   dropMdRender(slug);
 }
 
@@ -2191,6 +2198,80 @@ async function serveSource(req, res, next, authenticated) {
     forceType: 'text/plain; charset=utf-8',
   });
 }
+
+// ---------------------------------------------------------------------------
+// Artifact data store: documents an artifact's own page keeps on the server, under
+// /a/<slug>/_db. Reachable by whoever can open the artifact (the same unlock rule as the page),
+// and only on private and password artifacts, where that is a known set of people.
+
+const DATA_STORE_VISIBILITIES = new Set(['private', 'password']);
+
+const dataRoute = (handler) => async (req, res, next) => {
+  try {
+    const { slug } = req.params;
+    const meta = SLUG_RE.test(slug) ? await readMeta(slug) : null;
+    if (!meta || meta.disabled || !artifactUnlocked(req, meta)) return notFound(res);
+    if (isExpired(meta)) return expiredFor(req, res);
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    if (!DATA_STORE_VISIBILITIES.has(meta.visibility)) {
+      return res.status(403).json({ error: 'the data store is only available on private or password-protected artifacts' });
+    }
+    if (req.method !== 'GET') {
+      // A write from another site: the browser names it in Origin. A page of this artifact host,
+      // which is the only legitimate caller, sends this host's own origin.
+      if (req.headers.origin && req.headers.origin !== ARTIFACT_ORIGIN) {
+        return res.status(403).json({ error: 'cross-site writes are not allowed' });
+      }
+      // JSON only: a plain HTML form cannot send it, and a cross-site fetch that tries has to
+      // pass a CORS preflight this server never answers.
+      if (req.method !== 'DELETE' && !req.is('application/json')) {
+        return res.status(415).json({ error: 'send the body as application/json' });
+      }
+    }
+    await handler(req, res, slug);
+  } catch (err) {
+    next(err);
+  }
+};
+
+function listOptions(query) {
+  const opts = {};
+  if (typeof query.where === 'string' && query.where) {
+    try {
+      opts.where = JSON.parse(query.where);
+    } catch {
+      throw new ApiError(400, 'where must be a JSON object');
+    }
+  }
+  if (typeof query.sort === 'string' && query.sort) opts.sort = query.sort;
+  if (query.limit !== undefined) opts.limit = Number.parseInt(query.limit, 10);
+  if (query.offset !== undefined) opts.offset = Number.parseInt(query.offset, 10);
+  return opts;
+}
+
+app.get('/a/:slug/_db', dataRoute(async (req, res, slug) => {
+  res.json({ collections: artifactDb.collections(slug) });
+}));
+app.get('/a/:slug/_db/:collection', dataRoute(async (req, res, slug) => {
+  res.json({ docs: artifactDb.list(slug, req.params.collection, listOptions(req.query)) });
+}));
+app.post('/a/:slug/_db/:collection', dataRoute(async (req, res, slug) => {
+  const { data, id } = req.body || {};
+  res.status(201).json(artifactDb.insert(slug, req.params.collection, data, id));
+}));
+app.get('/a/:slug/_db/:collection/:id', dataRoute(async (req, res, slug) => {
+  res.json(artifactDb.get(slug, req.params.collection, req.params.id));
+}));
+app.put('/a/:slug/_db/:collection/:id', dataRoute(async (req, res, slug) => {
+  res.json(artifactDb.put(slug, req.params.collection, req.params.id, req.body?.data));
+}));
+app.patch('/a/:slug/_db/:collection/:id', dataRoute(async (req, res, slug) => {
+  res.json(artifactDb.patch(slug, req.params.collection, req.params.id, req.body?.data));
+}));
+app.delete('/a/:slug/_db/:collection/:id', dataRoute(async (req, res, slug) => {
+  artifactDb.remove(slug, req.params.collection, req.params.id);
+  res.status(204).end();
+}));
 
 app.get('/a/:slug/*', async (req, res) => {
   const { slug } = req.params;
@@ -2799,7 +2880,7 @@ function createMcpServer(scopes = SCOPES, keyId = null, principal = null) {
     {
       title: 'Publish artifact',
       description:
-        'Publish an HTML, JSX/TSX (single React component with default export), Markdown, or BPMN 2.0 artifact. Returns the share URL: bare for public, or a ?k= capability link for private and password, which opens the artifact on its own. Omit slug for a random unguessable one. type "redirect" instead publishes a short link: content is the absolute http(s) target, and the URL answers 301 once the visibility gate has let the request through. type "pdf" takes base64 bytes in content; prefer the CLI or the REST endpoint for that, because a multi-megabyte base64 string fills your context with nothing you can read. type "bpmn" takes BPMN 2.0 XML and draws it as a process diagram: leave out the BPMNDiagram section and the server lays it out (pools, lanes, gateways and message flows included), then stores the laid-out file. Invalid XML, unknown elements, duplicate ids and dangling references are refused with the reason.',
+        'Publish an HTML, JSX/TSX (single React component with default export), Markdown, or BPMN 2.0 artifact. Returns the share URL: bare for public, or a ?k= capability link for private and password, which opens the artifact on its own. Omit slug for a random unguessable one. type "redirect" instead publishes a short link: content is the absolute http(s) target, and the URL answers 301 once the visibility gate has let the request through. type "pdf" takes base64 bytes in content; prefer the CLI or the REST endpoint for that, because a multi-megabyte base64 string fills your context with nothing you can read. type "bpmn" takes BPMN 2.0 XML and draws it as a process diagram: leave out the BPMNDiagram section and the server lays it out (pools, lanes, gateways and message flows included), then stores the laid-out file. Invalid XML, unknown elements, duplicate ids and dangling references are refused with the reason. Private and password artifacts also get a server-side data store, shared by every device and viewer that can open the artifact: use it instead of localStorage for anything that must persist across devices (a checklist, a poll, a tracker). From the page, with const base = location.pathname.split(\'/\').slice(0, 3).join(\'/\') + \'/_db\': GET base + \'/<collection>\' lists documents (query string: where=<JSON object of field equalities>, sort=<field, createdAt or updatedAt, \'-\' prefix for descending>, limit, offset) as {docs: [{id, data, createdAt, updatedAt}]}; POST base + \'/<collection>\' with {data, id?} adds one; PUT, PATCH (merge, null removes a field) and DELETE base + \'/<collection>/<id>\' replace, update and remove one. Send Content-Type: application/json. A document is a JSON object of at most 64 kB; an artifact holds at most 5 MB. Store one document per item (one per checklist entry, not one big list) so two devices never overwrite each other. Public artifacts have no data store. Read the data back with get_artifact_data.',
       inputSchema: {
         content: z.string().describe('Full source of the artifact, BPMN 2.0 XML when type is "bpmn", the target URL when type is "redirect", or base64-encoded bytes when type is "pdf"'),
         type: z.enum(['html', 'jsx', 'tsx', 'md', 'bpmn', 'pdf', 'redirect']).default('html'),
@@ -3130,6 +3211,33 @@ function createMcpServer(scopes = SCOPES, keyId = null, principal = null) {
       requireScope('full');
       await deleteArtifact(slug);
       return { content: [{ type: 'text', text: `deleted ${slug}` }] };
+    },
+  );
+
+  server.registerTool(
+    'get_artifact_data',
+    {
+      title: 'Read an artifact data store',
+      description:
+        'Read the documents a private or password artifact keeps in its server-side data store (see publish_artifact). ' +
+        'Without collection: the collections as [{name, count}]. With collection: its documents as ' +
+        '[{id, data, createdAt, updatedAt}], optionally filtered by where (field equalities) and sorted by sort ' +
+        '(a field, createdAt or updatedAt, "-" prefix for descending).',
+      inputSchema: {
+        slug: z.string(),
+        collection: z.string().optional(),
+        where: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+        sort: z.string().optional(),
+        limit: z.number().int().optional(),
+      },
+    },
+    async ({ slug, collection, where, sort, limit }) => {
+      requireScope('read');
+      await commentedMeta(slug);
+      const value = collection
+        ? artifactDb.list(slug, collection, { where: where || {}, sort: sort || 'createdAt', limit: limit ?? 1000 })
+        : artifactDb.collections(slug);
+      return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
     },
   );
 

@@ -43,6 +43,7 @@ Or keep the configuration in a file: `cp .env.example .env`, edit it, then `npm 
 | `ARTIFACTS_ADMIN_PASSWORD` | no | — | Password for the seeded admin account |
 | `BASE_URL` | recommended | `http://localhost:3000` | Public origin in returned URLs; an `https://` value marks the session cookie `Secure` |
 | `DASHBOARD_URL` | no | `BASE_URL` | Origin of the dashboard when artifacts are served from their own host (`BASE_URL`). The review view frames `BASE_URL`'s origin and the review bridge posts only to this one. Both hosts must be subdomains of one site, see [review comments](#review-comments) |
+| `ARTIFACT_DB_PATH` | no | `$DATA_DIR/artifact-data.sqlite` | SQLite file of the artifact data store, see [artifact data store](#artifact-data-store) |
 | `STORAGE_BACKEND` | no | `local` | Storage backend: `local`, `s3`, `git`, `postgres`, or `sqlite` |
 | `DATA_DIR` | no | `/data` | `local` backend only — directory of plain files |
 | `PORT` | no | `3000` | Listen port |
@@ -298,6 +299,22 @@ It needs the split-origin setup described above, with one more condition:
 Comments live in `<slug>/comments.json` beside the artifact, move with a rename, go away with a
 delete, and are not copied to a duplicate. There are no artifact versions, so a pin whose element
 disappears after an update is listed as "not found".
+
+## Artifact data store
+
+A private or password artifact's page can keep JSON documents on the server, in collections it
+lists, filters, sorts, adds to, replaces, merges and deletes through `/a/<slug>/_db` (see
+[the API reference](api.md)). Whoever can open the artifact can read and write its data, and a
+public artifact has none. Writes must be JSON and must not come from another site.
+
+Everything lives in one SQLite file, `artifact-data.sqlite` in `DATA_DIR` (set `ARTIFACT_DB_PATH`
+to move it), whatever `STORAGE_BACKEND` holds the artifacts. Back it up with the rest of `/data`.
+Limits: 64 kB per document, 5 MB and 10,000 documents per artifact. Deleting an artifact deletes
+its data; renaming carries it; a duplicate starts empty.
+
+All artifacts share one origin, so a script in one artifact could call another artifact's data
+store with the viewer's unlock cookie, the same way it can already fetch that artifact's page.
+That is bounded by you being the only publisher.
 
 ## Rate limiting and the edge
 
