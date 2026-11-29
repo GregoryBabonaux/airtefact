@@ -1,295 +1,270 @@
-<h1 align="center">artifacts</h1>
+<h1 align="center">AIrtefact</h1>
 
 <p align="center">
-  <strong>Self-hosted, Claude-style artifact publishing</strong>
+  <strong>Self-hosted publishing and review for the HTML pages your AI agents make</strong>
 </p>
 
 <p align="center">
-  POST HTML, a React component, Markdown, a PDF, a zipped static site, or an Android or iOS build. Get back an unguessable URL on your own domain.
+  <b>English</b> · <a href="README.fr.md">Français</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/anvilnine/artifacts/actions/workflows/ci.yml"><img src="https://github.com/anvilnine/artifacts/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%E2%89%A522-brightgreen.svg" alt="Node >= 22"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ED.svg?logo=docker&logoColor=white" alt="Docker image on ghcr.io"></a>
-  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.anvilnine/artifacts"><img src="https://img.shields.io/badge/MCP-registry-E2552D.svg" alt="Listed in the MCP registry"></a>
+  <a href="docs/mcp.md"><img src="https://img.shields.io/badge/MCP-server-E2552D.svg" alt="Built-in MCP server"></a>
+  <a href="https://github.com/anvilnine/artifacts"><img src="https://img.shields.io/badge/fork%20of-anvilnine%2Fartifacts-555.svg" alt="Fork of anvilnine/artifacts"></a>
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> •
-  <a href="#quick-start">Quick start</a> •
-  <a href="#documentation">Docs</a> •
-  <a href="docs/deploy.md">Deploy</a> •
-  <a href="docs/api.md">API</a> •
-  <a href="docs/cli.md">CLI</a> •
-  <a href="docs/mcp.md">MCP</a> •
-  <a href="#faq">FAQ</a> •
-  <a href="#security">Security</a>
-</p>
-
-<p align="center">
-  <img src="docs/screenshot-framed.png" alt="Dashboard: publish, group by project, and manage artifacts" width="880"><br>
-  <sub>The dashboard: drop files to publish, group by project, copy a link.</sub>
+  <img src="docs/images/airtefact-viewer.jpg" alt="AIrtefact: the artifact list on the left, an artifact in the middle with two pinned comments, the comment threads on the right" width="900"><br>
+  <sub>The list on the left, the artifact in the middle, pinned review comments on the right.</sub>
 </p>
 
 ---
 
-## About
+An agent writes an HTML page and publishes it with one MCP call. You open it in the dashboard,
+click any element of the page and pin a note on it. The agent reads the open notes over MCP,
+publishes a fixed version, replies and resolves. Everything runs in one container on your own
+server, private by default.
 
-AI assistants produce a lot of shareable output: dashboards, prototypes, reports, small apps. Claude's hosted artifacts work well, but the URLs live on someone else's infrastructure. This is the self-hosted version. You POST content, it serves the rendered result at an unguessable URL on a domain you control.
+AIrtefact works with any MCP client: Claude Code, the Claude apps (as a custom connector), Codex,
+Cursor, or your own scripts over the REST API.
 
-It runs as one container with a single admin account and, by default, no database. Each artifact is a directory of plain files under `/data`, so backing up that directory backs up everything. On hosts that wipe local disk on restart, point it at durable external storage instead (an S3-compatible bucket, a git remote, or Postgres) by setting `STORAGE_BACKEND`. See [deploying](docs/deploy.md#storage-backends).
+## A fork of anvilnine/artifacts
 
-## Features
+AIrtefact is built on [**anvilnine/artifacts**](https://github.com/anvilnine/artifacts) by
+[Anvil Nine](https://anvilnine.com), a self-hosted, Claude-style artifact host released under the
+MIT license. Publishing, the MCP server, scoped API keys, private links, storage backends, the CLI
+and most of what is listed under [From upstream](#from-upstream) come from that project. Many
+thanks to its authors.
 
-- **Content types.** HTML, JSX/TSX (a single React component, no build step), Markdown, BPMN 2.0 process maps, PDF, zipped static sites, and APK, AAB and IPA app builds.
-- **Agent-native, human-friendly.** A built-in MCP server lets Claude Code, Codex, or any MCP client publish with one tool call. Humans get a drag-and-drop web UI at `/` (behind an admin login) and a [CLI](docs/cli.md).
-- **Two-tier auth.** An admin logs into the dashboard with a password; CLI and MCP carry scoped, revocable [API keys](docs/auth.md) (`read` / `publish` / `full`) with optional expiry, so you never share one master secret.
-- **Private by default, with per-artifact visibility.** A new artifact is `private`, shared through a signed capability link (`?k=…`) you can rotate to revoke. Switch any artifact to `public` (anyone with the bare link) or password-protected. Nothing is discoverable by default: unguessable slugs, `noindex` everywhere. See [visibility](docs/api.md#visibility).
-- **Optional viewer frame.** A slim top toolbar (title, copy link, hide) like Claude, Gemini, and ChatGPT artifacts. Toggle it globally in Settings or per artifact; `?raw=1` serves the bare content. Redirects and app install pages are never framed.
-- **Markdown render settings.** Pick the reading font, content width, base font size, and starting theme for every Markdown artifact in Settings. Markdown renders from its source on each view, so a change shows on existing artifacts too. Framed Markdown gets a navbar button that cycles Auto, Light, and Dark for that reader. A fenced `mermaid` code block is drawn as a diagram that follows the theme. See [docs/formats.md](docs/formats.md#markdown-render-settings).
-- **BPMN process maps.** Publish a BPMN 2.0 file and it gets a diagram viewer with pan, zoom, and SVG or `.bpmn` download. The XML is checked on publish, and a file with no diagram layout gets one drawn for it, pools and lanes included, so an agent can write the process and leave the coordinates to the server. See [docs/formats.md](docs/formats.md#bpmn-process-maps).
-- **PDF hosting.** Publish a PDF and it gets a viewer page plus a direct-download link. Three per-artifact viewer modes (standard, presentation, minimal) and a download toggle that removes the viewer's buttons. The toggle is a convenience, not protection: the file's URL still answers with the bytes. See [docs/formats.md](docs/formats.md#pdf).
-- **Over-the-air app installs.** Drop an `.apk`, `.aab` or `.ipa` and it gets an install page. An iPhone or iPad gets an Install button, an Android phone gets the download and the steps after it, and a computer gets a QR code to move the tester to their phone. The page shows the version, build number, bundle or package id, minimum OS and SHA-256, all read from the build at upload. For an IPA it also reads the provisioning profile: Ad Hoc or Development with its device count, Enterprise, or App Store. A build that cannot install from a link (signed for the App Store, an expired profile, or a server on plain HTTP) says why instead of showing a button that fails. Upload a new build to the same slug and testers keep one link. An `.aab` is a Play Console upload, so its page says so and shows the `bundletool` commands. See [docs/formats.md](docs/formats.md#app-builds-apk-aab-ipa).
-- **Redirects.** `type: "redirect"` turns a slug into a short link that answers an HTTP 301 at the server, where other hosts fall back to a JavaScript bounce. The target must be an absolute http(s) URL and cannot carry credentials, and the response is uncacheable, so repointing the slug takes effect on the next visit. Repoint one from the row menu in the dashboard, or with a `PUT`. Read the cost of running an open redirector on your domain first: [docs/formats.md](docs/formats.md#redirects).
-- **Embeddable.** A public artifact drops into any page as one `<iframe>`. The row menu writes the tag for you, pointing at `?raw=1` so the frame holds the artifact and not a second toolbar. Private and password-protected artifacts stay unembeddable on purpose, and the unlock prompt refuses to be framed at all. See [docs/embedding.md](docs/embedding.md).
-- **QR code per artifact.** Every artifact has a QR of its permanent URL, from the row menu in the dashboard, `GET /api/artifacts/:slug/qr`, or `artifacts qr <slug>`. SVG or PNG, generated in-process: no QR library, no third-party image service, nothing about your artifacts leaves the box. See [the API reference](docs/api.md).
-- **Review comments.** Open an artifact in the dashboard's review view, click any element of the page and leave a note pinned there. Agents read open notes over MCP (`list_comments`), revise the artifact, then reply and resolve. See [review comments](docs/deploy.md#review-comments).
-- **Data store for artifacts.** A private or password artifact's page can keep JSON documents on the server under `/a/<slug>/_db` (collections, filters, sorting), so a checklist or a poll shows the same state on every device. Stored in one SQLite file under `/data`; agents read it back with `get_artifact_data`.
-- **Download as .zip.** Every artifact except a redirect downloads as a .zip from its row menu or `GET /api/artifacts/:slug/download`.
-- **Organize by project.** Group artifacts built for the same project into collapsible sections, with a search box across project, title, slug, tags, and a redirect's target. Tags stay for cross-cutting labels.
-- **Lifecycle controls.** Custom slugs, rename, tags, disable without deleting, auto-expire, delete.
-- **Abuse-resistant.** Login and unlock endpoints are rate-limited per client IP (failures only), and password hashing runs off the event loop, so a burst of guesses slows those two routes instead of stalling the server. Set `TRUST_PROXY` for the real client IP behind Cloudflare or a reverse proxy. See [deploying](docs/deploy.md#rate-limiting-and-the-edge).
+This fork adds what a review workflow needs: comments the agent can act on, a dashboard where the
+artifact is shown in place, folders and tags you can see, screen-size previews, a data store for
+artifacts and a ZIP export. The changes are listed below.
 
-## Ways to publish
+## What AIrtefact adds
 
-| From | How | Credential |
-|---|---|---|
-| A browser | Drop files on the dashboard at `/`, or paste into **New** | Admin login |
-| The terminal | `artifacts publish page.html`, `artifacts publish app.ipa` or `artifacts deploy ./dist` ([CLI](docs/cli.md)) | Scoped API key |
-| Any HTTP client | `POST /api/artifacts`, or `POST /api/artifacts/app` with a build file ([REST API](docs/api.md)) | Scoped API key |
-| An agent | `publish_artifact` over the built-in [MCP server](docs/mcp.md) | Scoped API key |
+- **Pinned review comments.** Press **Comment**, click an element of the page, write a note. A
+  numbered pin stays on that element, threads live in a side panel, and the agent reads them with
+  `list_comments`, then answers with `reply_comment` and `resolve_comment`. Comments are stored
+  next to the artifact and follow it when it is renamed.
+- **Artifacts shown in the dashboard.** The list sits in a left panel you can resize (the width is
+  remembered), and the selected artifact fills the rest of the screen. **Full page** folds the list
+  away. The selection is in the URL, so a reload or a shared dashboard link opens the same artifact.
+  Closing an artifact brings back a home page with a drop zone, quick actions and recent artifacts.
+- **Screen sizes.** Preview an artifact at Mobile 375×812, Tablet 768×1024, Laptop 1280×800 or
+  Desktop 1440×900, portrait or landscape. The page is laid out at that real size (its media
+  queries apply) and scaled down to fit. Pins and comment clicks stay accurate.
+- **Folders and tags.** Projects show as collapsible folders with a count. A tag bar lists every tag
+  and filters the list in one click.
+- **A data store for artifacts.** A private artifact's page can keep JSON documents on the server
+  (collections, filters, sorting) instead of `localStorage`, so a checklist or a poll shows the same
+  state on every device. One SQLite file under `/data`. Agents read it back with
+  `get_artifact_data`. See [Data store](#data-store).
+- **Download as .zip.** Every artifact except a redirect downloads with all its files, exactly as
+  it was published.
+- **Ready for Coolify and reverse proxies.** A Docker `HEALTHCHECK` that works without curl, a
+  `DASHBOARD_URL` setting for the two-host setup, and a quieter interface (flat background, compact
+  rows, no glow on hover).
 
-## Screenshots
+<p align="center">
+  <img src="docs/images/airtefact-mobile.jpg" alt="The same artifact previewed at Mobile size, 375 by 812" width="900"><br>
+  <sub>The same artifact at Mobile size: its own responsive rules apply, the pins follow.</sub>
+</p>
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/screenshot-view-framed.png" alt="A published artifact served with the viewer topbar"><br>
-      <sub>A published artifact with the optional viewer frame: title, copy link, hide.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/screenshot-redirect-compose.png" alt="The New artifact form with type set to redirect"><br>
-      <sub>The <b>New</b> form: type, visibility, slug, tags and project in one place.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/screenshot-app-install-phone.png" alt="An install page for an iOS build on an iPhone, with an Install button and the steps after it"><br>
-      <sub>An IPA's install page on an iPhone: one tap, then what to do next for this build's profile.</sub>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/screenshot-app-install-desktop.png" alt="An install page for an Android build on a computer, with a QR code and the build details"><br>
-      <sub>The same kind of page on a computer: a QR code for the phone, and what was read from the build.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2">
-      <img src="docs/screenshot-redirect-rows.png" alt="Two redirect artifacts in the dashboard list, each showing its target URL"><br>
-      <sub>Redirects in the list show where they point.</sub>
-    </td>
-  </tr>
-</table>
+## From upstream
+
+Everything [anvilnine/artifacts](https://github.com/anvilnine/artifacts) does is still here:
+
+- **Content types:** HTML, a single React component (JSX/TSX, no build step), Markdown, BPMN 2.0
+  diagrams, PDF, zipped static sites, redirects, and APK/AAB/IPA builds with an install page.
+- **Publishing from anywhere:** drag and drop in the dashboard, the [CLI](docs/cli.md), the
+  [REST API](docs/api.md) and the built-in [MCP server](docs/mcp.md).
+- **Access control:** one admin account, scoped and revocable API keys (`read`, `publish`, `full`),
+  private artifacts opened through signed capability links you can rotate, password-protected
+  artifacts, unguessable slugs and `noindex` everywhere.
+- **Storage backends:** plain files (default), S3-compatible buckets, a git remote, Postgres or
+  SQLite.
+- **The rest:** expiry dates, QR codes, link previews, an optional viewer frame, branding,
+  [embedding](docs/embedding.md) and CI preview deploys.
+
+## How the review loop works
+
+```
+ agent ── publish_artifact ──▶ AIrtefact ──▶ you open it in the dashboard
+   ▲                                                  │
+   │                                     Comment → click an element → note
+   │                                                  │
+   └── list_comments → update_artifact → resolve_comment ◀┘
+```
 
 ## Quick start
 
-### 1. Run it
+### Run it locally
 
-Clone, configure, start:
+Artifacts must be served from a host of their own (see [Security](#security)). Locally,
+`app.dev.localhost` and `art.dev.localhost` both point to your machine and count as one site, which
+is what the review view needs.
 
 ```bash
-git clone https://github.com/anvilnine/artifacts && cd artifacts
-cp .env.example .env   # set ARTIFACTS_API_KEY (openssl rand -hex 32) and BASE_URL
-docker compose up -d
+git clone https://github.com/GregoryBabonaux/airtefact && cd airtefact
+cp .env.docker.example .env.docker   # set ARTIFACTS_API_KEY and the admin password
+docker compose -f docker-compose.local.yml up -d --build
 ```
 
-Or skip the clone and run the image directly:
+Open <http://app.dev.localhost:3000> and sign in with the admin account from `.env.docker`.
+
+### Publish something
 
 ```bash
-docker run -d -p 3000:3000 -v artifacts-data:/data \
-  -e ARTIFACTS_API_KEY=$(openssl rand -hex 32) \
-  -e BASE_URL=https://artifacts.example.com \
-  ghcr.io/anvilnine/artifacts:latest
-```
-
-### 2. Publish something
-
-
-```bash
-curl -s -X POST https://artifacts.example.com/api/artifacts \
+curl -s -X POST http://localhost:3000/api/artifacts \
   -H "Authorization: Bearer $ARTIFACTS_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"content": "<h1>hello</h1>", "type": "html", "slug": "hello", "tags": ["demo"]}'
-# {"slug":"hello","url":"https://artifacts.example.com/a/hello"}
+  -d '{"content": "<h1>hello</h1>", "title": "Hello", "project": "Demo", "tags": ["test"]}'
 ```
 
-### 3. Let an agent publish
+## Deploy
 
-Add the MCP server to Claude Code. Codex and other clients are in [docs/mcp.md](docs/mcp.md).
+AIrtefact is one container (`Dockerfile`, port 3000) with a volume on `/data`. It needs two host
+names that point to it, both subdomains of the same domain:
+
+| Host | Example | Role |
+|---|---|---|
+| Dashboard | `airtefact.example.com` | `DASHBOARD_URL`: the dashboard, the API and `/mcp` |
+| Artifacts | `airtefact-art.example.com` | `BASE_URL`: the published pages and their data |
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `ARTIFACTS_API_KEY` | yes | Bootstrap admin key (`openssl rand -hex 32`) |
+| `ARTIFACTS_ADMIN_USERNAME`, `ARTIFACTS_ADMIN_PASSWORD` | recommended | Seed the admin account on first boot |
+| `BASE_URL` | yes | Public origin of the artifacts host |
+| `DASHBOARD_URL` | yes, with two hosts | Public origin of the dashboard host |
+| `TRUST_PROXY` | behind a proxy | `xff` behind Nginx Proxy Manager or Traefik, `cloudflare` behind a Cloudflare tunnel |
+| `DATA_DIR` | no | Data directory, `/data` by default |
+| `ARTIFACT_DB_PATH` | no | SQLite file of the data store, `$DATA_DIR/artifact-data.sqlite` by default |
+
+**On Coolify:** create an application from this repository with the Dockerfile build pack, expose
+port 3000, add a persistent volume on `/data` and set the variables above. Either give it both
+domains in Coolify, or publish a port and route both names to it from your reverse proxy (Nginx
+Proxy Manager, Traefik, Caddy). Leave Coolify's own healthcheck off: the image declares one.
+Details in [docs/deploy.md](docs/deploy.md).
+
+<p align="center">
+  <img src="docs/images/airtefact-home.jpg" alt="The home page: a drop zone, buttons to paste a new artifact or manage API keys, the MCP endpoint and recent artifacts" width="900"><br>
+  <sub>The home page, shown when no artifact is open.</sub>
+</p>
+
+## Connect your agents
+
+Create an API key in the dashboard (key icon), with the `publish` scope.
+
+**Claude Code**, for all your projects:
 
 ```bash
-claude mcp add --transport http artifacts https://artifacts.example.com/mcp \
-  --header "Authorization: Bearer ${ARTIFACTS_API_KEY}" --scope user
+claude mcp add --transport http airtefact https://airtefact.example.com/mcp \
+  --header "Authorization: Bearer <your key>" --scope user
 ```
+
+**Claude apps** (claude.ai, desktop, mobile): add a custom connector with the URL
+`https://airtefact.example.com/mcp`, set authentication to **No sign-in**, and add the request
+header `Authorization` with the value `Bearer <your key>`. Connectors added there also show up in
+Claude Code.
+
+**Other clients:** see [docs/mcp.md](docs/mcp.md).
+
+### MCP tools
+
+| Tool | What it does |
+|---|---|
+| `publish_artifact`, `update_artifact` | Publish a page, or replace its content |
+| `list_artifacts`, `get_artifact_source` | Find artifacts (by tag or folder) and read their source |
+| `set_artifact_tags`, `set_artifact_project` | File an artifact in a folder, tag it |
+| `set_artifact_visibility`, `set_artifact_expiry`, `set_artifact_frame` | Access, expiry and viewer frame |
+| `rename_artifact`, `disable_artifact`, `enable_artifact`, `delete_artifact` | Lifecycle |
+| `list_comments`, `reply_comment`, `resolve_comment` | Read and close review comments |
+| `get_artifact_data` | Read an artifact's data store |
+
+## Data store
+
+A private or password artifact's page can keep JSON documents on the server. Whoever can open the
+artifact can read and write its data; public artifacts have none. From the page:
+
+```js
+const db = location.pathname.split('/').slice(0, 3).join('/') + '/_db';
+
+// add a document
+await fetch(db + '/tasks', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ data: { label: 'Buy bread', done: false } }),
+});
+
+// list the open ones
+const { docs } = await (await fetch(db + '/tasks?where=' + encodeURIComponent('{"done":false}'))).json();
+
+// tick one
+await fetch(db + '/tasks/' + docs[0].id, {
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ data: { done: true } }),
+});
+```
+
+Limits: 64 kB per document, 5 MB and 10,000 documents per artifact. Store one document per item so
+two devices never overwrite each other. Full reference in [docs/api.md](docs/api.md).
 
 ## Documentation
 
-| I want to… | Read |
+| I want to... | Read |
 |---|---|
-| Deploy it (Docker, compose, Coolify, bare node, env vars) | [docs/deploy.md](docs/deploy.md) |
-| Keep artifacts in a private GitHub repo | [docs/storage-github.md](docs/storage-github.md) |
-| Keep artifacts in a Forgejo or Gitea repo | [docs/storage-forgejo.md](docs/storage-forgejo.md) |
-| Run on Coolify with MinIO as durable storage | [docs/coolify-minio.md](docs/coolify-minio.md) |
-| Publish preview deploys from GitHub Actions | [docs/ci-preview.md](docs/ci-preview.md) |
-| Use the REST API (incl. zip sites and tags) | [docs/api.md](docs/api.md) |
+| Deploy it (Docker, Coolify, reverse proxy, env vars) | [docs/deploy.md](docs/deploy.md) |
+| Set up review comments and the two hosts | [docs/deploy.md#review-comments](docs/deploy.md#review-comments) |
+| Use the REST API (artifacts, comments, data store, ZIP) | [docs/api.md](docs/api.md) |
+| Hook up Claude Code, Codex or any agent | [docs/mcp.md](docs/mcp.md) |
+| Set up login and scoped API keys | [docs/auth.md](docs/auth.md) |
 | Publish from the terminal | [docs/cli.md](docs/cli.md) |
-| Hook up Claude Code / Codex / any agent | [docs/mcp.md](docs/mcp.md) |
-| Set up login + scoped API keys | [docs/auth.md](docs/auth.md) |
-| Understand JSX/TSX rendering + zip validation | [docs/formats.md](docs/formats.md) |
+| Understand JSX/TSX rendering and zip validation | [docs/formats.md](docs/formats.md) |
 | Put an artifact inside another page | [docs/embedding.md](docs/embedding.md) |
-| Hand testers an APK or IPA to install from a link | [docs/formats.md](docs/formats.md#app-builds-apk-aab-ipa) |
-
-## Storage
-
-One container, a single admin account, and no database by default. Pick a backend with `STORAGE_BACKEND`:
-
-| Backend | Where artifacts live | Guide |
-|---|---|---|
-| `local` (default) | Plain files under `DATA_DIR` (`/data`) | [Deploying](docs/deploy.md#storage-backends) |
-| `s3` | Any S3-compatible bucket: R2, B2, MinIO, Spaces, Wasabi, GCS interop | [S3](docs/deploy.md#s3-and-s3-compatible-r2-b2-minio-spaces-wasabi-gcs-interop), [Coolify + MinIO](docs/coolify-minio.md) |
-| `git` | A git remote, one commit per change | [GitHub](docs/storage-github.md), [Forgejo](docs/storage-forgejo.md) |
-| `postgres` | A Postgres table | [Postgres](docs/deploy.md#postgres) |
-| `sqlite` | One SQLite file, through Node's built-in `node:sqlite` | [SQLite](docs/deploy.md#sqlite) |
-
-The optional backends load their dependency only when selected.
-
-## FAQ
-
-<details>
-<summary><b>How do I back it up?</b></summary>
-<br>
-On the default <code>local</code> backend every artifact is a directory of plain files under <code>/data</code>. Back up that directory and you have backed up everything. On the other backends, back up the bucket, repo or database.
-</details>
-
-<details>
-<summary><b>My host wipes local disk on restart. Will I lose artifacts?</b></summary>
-<br>
-On the <code>local</code> backend, yes. Fly Machines without a volume, Cloud Run and Heroku dynos all start fresh. Set <code>STORAGE_BACKEND</code> to <code>s3</code>, <code>git</code> or <code>postgres</code> and the container holds no state. See <a href="docs/deploy.md#storage-backends">storage backends</a>.
-</details>
-
-<details>
-<summary><b>Who can see a new artifact?</b></summary>
-<br>
-Only people holding its capability link (<code>?k=…</code>). New artifacts are <code>private</code> unless you set <code>DEFAULT_VISIBILITY=public</code>. Rotate the link to revoke every copy already handed out (<code>artifacts rotate &lt;slug&gt;</code>). Links expire after <code>CAP_TOKEN_TTL_DAYS</code>, 30 by default. See <a href="docs/api.md#visibility">visibility</a>.
-</details>
-
-<details>
-<summary><b>Can I embed an artifact in another site?</b></summary>
-<br>
-A <code>public</code> one, yes, as an <code>&lt;iframe&gt;</code> pointing at <code>/a/&lt;slug&gt;?raw=1</code>. A private artifact shows as an empty frame and the password prompt refuses to be framed. See <a href="docs/embedding.md">embedding</a>.
-</details>
-
-<details>
-<summary><b>Can CI publish a preview of every pull request?</b></summary>
-<br>
-Yes. Give CI its own scoped key, build the site for its subpath, and run <code>artifacts deploy</code>. Both patterns (one stable preview, or one per pull request) are in <a href="docs/ci-preview.md">docs/ci-preview.md</a>.
-</details>
-
-<details>
-<summary><b>Can testers install my iOS or Android build from the link?</b></summary>
-<br>
-Yes, for an <code>.apk</code>, and for an <code>.ipa</code> signed with an Ad Hoc, Development or Enterprise profile. iOS only installs from a link served over HTTPS, and an Ad Hoc or Development build only installs on the devices listed in its profile. An App Store build and an <code>.aab</code> cannot install from any link, and their pages say so. Builds up to 200 MB by default (<code>APP_MAX_MB</code>). See <a href="docs/formats.md#app-builds-apk-aab-ipa">app builds</a>.
-</details>
-
-<details>
-<summary><b>It sits behind Cloudflare. Does rate limiting still see the real client IP?</b></summary>
-<br>
-Set <code>TRUST_PROXY=cloudflare</code> to read <code>CF-Connecting-IP</code>, or <code>TRUST_PROXY=xff</code> behind another reverse proxy. See <a href="docs/deploy.md#rate-limiting-and-the-edge">rate limiting and the edge</a>.
-</details>
+| Keep artifacts in S3, git, Postgres or SQLite | [docs/deploy.md#storage-backends](docs/deploy.md#storage-backends) |
 
 ## Development
 
-No build step. Node ≥ 22.
+No build step. Node 22 or later.
 
 ```bash
 npm install
-cp .env.example .env   # any ARTIFACTS_API_KEY works locally, e.g. "test"
-npm run dev
-# UI at http://localhost:3000
+npm run dev          # reads .env
+node --test test/*.test.js
 ```
 
-The end-to-end suite is one shell script:
-
-```bash
-bash .github/workflows/smoke.sh http://localhost:3000 <your-key>
-```
-
-A few cases cannot be reached over HTTP, such as a hand-edited `auth.json`. Those run as unit
-tests on node's built-in runner, no server needed:
-
-```bash
-npm test
-```
-
-That covers the dashboard too. `dashboard-check.mjs` fetches `/`, parses the inline script in
-`public/index.html`, and checks that every element the script grabs by id is still in the markup.
-It runs no browser, so it catches a syntax error or a deleted element but not a runtime error.
-
-PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Hosted version
-
-Self-hosting is the product, and the open source version stays complete. If you would rather not run a server, [Anvil Nine](https://anvilnine.com) is building a managed version: same publishing flow, custom domains, backups handled for you. A waitlist page opens with the first cloud announcement; watch this repo's releases until then.
+The end-to-end suite is `bash .github/workflows/smoke.sh <url> <key>`.
 
 ## Security
 
-Uploaded HTML runs in the browser. That is the whole point, so the model is built to contain it:
+Published HTML runs in the browser, so the model is built to contain it:
 
-- **Serve artifacts from their own origin.** Point artifact URLs at a domain that hosts nothing else, so a published page can never touch the dashboard's session cookie.
-- **Writes need a scoped API key.** Publishing carries a bearer key; the admin dashboard uses a separate HttpOnly, SameSite=Strict session cookie.
-- **Reads rely on unguessable slugs.** Public artifacts are reachable by anyone with the link and carry `noindex`, but there is no listing to browse. Don't publish secrets.
-- **Credential routes are throttled.** Login and unlock rate-limit per client IP and hash passwords off the event loop. A caller below `publish` scope gets a 256 kB body parser instead of the 10 MB one, and a cap of 20 large bodies a minute per client IP, both checked before the body is parsed. Put a CDN or edge limiter in front for volumetric attacks.
+- **Two hosts.** Artifacts are served from a host that never sees the dashboard's session cookie.
+  The dashboard refuses to frame an artifact served from its own origin.
+- **One site.** The two hosts must be subdomains of one domain, so the cookies that open private
+  artifacts and turn on the review pins work inside the dashboard's frame.
+- **Scoped keys.** Every write needs an API key with the right scope; the dashboard uses its own
+  HttpOnly session with a CSRF token.
+- **Data store.** Only whoever can open an artifact reaches its data. Writes must be JSON and
+  same-origin.
+- **Shared origin.** All artifacts share one origin, so a script in one artifact could read another
+  artifact you have opened. That is fine while you are the only publisher.
 
 Full threat model in [SECURITY.md](SECURITY.md).
 
-## Acknowledgements
+## Credits and license
 
-This project stands on other people's open source. All of the following are MIT licensed.
+AIrtefact is a fork of [anvilnine/artifacts](https://github.com/anvilnine/artifacts) by Anvil Nine,
+released under the [MIT license](LICENSE) (© 2026 Zonily Jame). The changes in this fork are
+released under the same license.
 
-**Runtime**
-- [express](https://github.com/expressjs/express) for the HTTP server
-- [marked](https://github.com/markedjs/marked) for Markdown rendering
-- [bpmn-moddle](https://github.com/bpmn-io/bpmn-moddle) for reading and checking BPMN 2.0 files
-- [nanoid](https://github.com/ai/nanoid) for unguessable slug generation
-- [adm-zip](https://github.com/cthackers/adm-zip) for zip site extraction
-- [zod](https://github.com/colinhacks/zod) for request validation
-- [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) for the built-in MCP server
-
-**Optional storage backends** (loaded only when selected)
-- [aws4fetch](https://github.com/mhart/aws4fetch) for S3-compatible signing
-- [isomorphic-git](https://github.com/isomorphic-git/isomorphic-git) for the git backend
-- [pg](https://github.com/brianc/node-postgres) for the Postgres backend
-
-The SQLite backend uses Node's built-in `node:sqlite` (no dependency).
-
-**Web UI**
-- [Tabler Icons](https://tabler.io/icons) for the app-bar icons (search, new, settings, lock), inlined as SVG
-
-## License
-
-[MIT](LICENSE) © 2026 Zonily Jame
-
-<p align="center">
-  <sub>One container. Plain files by default; pluggable S3 / git / Postgres / SQLite storage.</sub>
-</p>
+Runtime dependencies, all MIT licensed: [express](https://github.com/expressjs/express),
+[marked](https://github.com/markedjs/marked), [bpmn-moddle](https://github.com/bpmn-io/bpmn-moddle),
+[nanoid](https://github.com/ai/nanoid), [adm-zip](https://github.com/cthackers/adm-zip),
+[zod](https://github.com/colinhacks/zod) and
+[@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk). Icons from
+[Tabler Icons](https://tabler.io/icons). The SQLite parts use Node's built-in `node:sqlite`.

@@ -8,3 +8,7 @@ data/
 # session planning docs, never committed
 DESIGN-IS-*/
 docs/superpowers/
+
+# local Docker test secrets
+.env.docker
+.env.production.local
