@@ -226,15 +226,48 @@
   #side .group-name { font-size: 12.5px; font-weight: 600; flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #side .group-items { padding-left: 14px; display: flex; flex-direction: column; }
   #side .group.collapsed .group-items { display: none; }
-  /* Tags. */
-  .tagbar { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 12px; }
-  .tagbar[hidden] { display: none; }
-  .tagfilter { display: inline-flex; align-items: center; gap: 5px; min-height: 0; padding: 2px 8px; border-radius: 999px;
-    border: 1px solid var(--rim); background: transparent; color: var(--taupe); font: 500 11px var(--f-sans); cursor: pointer; }
-  .tagfilter .n { color: var(--taupe-dim); font-variant-numeric: tabular-nums; }
-  .tagfilter:hover { border-color: var(--rim-strong); color: var(--cream); }
-  .tagfilter.on { background: var(--cocoa-hi); border-color: var(--taupe); color: var(--cream-hi); }
-  .tagfilter.on .n { color: var(--sand); }
+  /* The search row stays open in the list, with the tag menu beside it. The search button in the
+     header would only toggle what is already there, so it goes. */
+  #side #searchBtn { display: none; }
+  #side .searchbar { grid-template-rows: 1fr; opacity: 1; overflow: visible; margin: 14px 0 0; }
+  #side .searchbar > div { display: flex; gap: 6px; align-items: stretch; }
+  #side #list { margin-top: 20px; }
+  #side .search-field { flex: 1 1 auto; min-width: 0; }
+  #side .search-field input { height: 34px; padding-top: 0; padding-bottom: 0; font-size: 13px; padding-left: 34px; }
+  #side .search-field .ic { left: 11px; width: 15px; height: 15px; }
+  /* Tags: one menu instead of a wall of chips. */
+  .tagmenu { position: relative; flex: none; }
+  .tagmenu[hidden] { display: none; }
+  .tagmenu-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; max-width: 140px; padding: 0 10px;
+    border-radius: var(--r-md); border: 1px solid var(--rim-strong); background: var(--field); color: var(--sand);
+    font: 500 12px var(--f-sans); }
+  .tagmenu-btn:hover { filter: none; border-color: var(--taupe); color: var(--cream); }
+  .tagmenu-btn.on { border-color: var(--taupe); background: var(--cocoa-hi); color: var(--cream-hi); }
+  .tagmenu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .tagmenu-caret { color: var(--taupe); font-size: 10px; }
+  .tagmenu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 230px; padding: 6px;
+    border: 1px solid var(--rim); border-radius: var(--r-lg); background: var(--cocoa-hi);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+  .tagmenu-pop[hidden] { display: none; }
+  .tagmenu-pop input { width: 100%; height: 30px; font-size: 12px; margin-bottom: 4px; }
+  .tagmenu-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .tagopt { display: flex; flex: none; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 6px 8px; border: 0;
+    border-radius: var(--r-sm); background: transparent; color: var(--sand); font: 400 12.5px var(--f-sans); text-align: left; }
+  .tagopt:hover, .tagopt.cursor { filter: none; background: var(--rim); color: var(--cream-hi); }
+  .tagopt .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tagopt .n { color: var(--taupe-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tagopt .tick { width: 12px; color: var(--cream); flex: none; }
+  .tagopt.all { color: var(--taupe); border-bottom: 1px solid var(--rim); border-radius: var(--r-sm) var(--r-sm) 0 0; margin-bottom: 3px; }
+  .tagmenu-empty { padding: 8px; font-size: 12px; color: var(--taupe-dim); }
+  /* The drop strip only shows while files are dragged over the page. */
+  #side #drop { display: none; }
+  #side #drop.over { display: block; margin-top: 12px; }
+  /* Folders read as headings, a step above the rows they hold. */
+  #side .group + .group { margin-top: 14px; }
+  #side .group-head { padding: 6px; }
+  #side .group-name { font-size: 13px; font-weight: 700; color: var(--cream-hi); }
+  #side .group-count { border: 0; background: none; padding: 0 2px; font-size: 11px; color: var(--taupe-dim); }
+  #side .item-meta .more-tags { font-size: 11px; color: var(--taupe-dim); white-space: nowrap; }
   /* The grid view does not fit a narrow list. */
   #side .viewtoggle [data-view="grid"] { display: none; }
   #side #rows.grid { grid-template-columns: 1fr; }
@@ -893,7 +926,16 @@
     <div>
       <div class="search-field">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"></path><path d="M21 21l-6 -6"></path></svg>
-        <input id="search" type="search" placeholder="Search project, title, slug, or tag…" autocomplete="off">
+        <input id="search" type="search" placeholder="Search…" title="Search project, title, slug, or tag" aria-label="Search project, title, slug, or tag" autocomplete="off">
+      </div>
+      <div class="tagmenu" id="tagmenu" hidden>
+        <button type="button" class="tagmenu-btn" id="tagBtn" aria-haspopup="listbox" aria-expanded="false" title="Filter by tag">
+          <span class="tagmenu-label" id="tagBtnLabel">Tags</span><span class="tagmenu-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="tagmenu-pop" id="tagPop" hidden>
+          <input id="tagFind" type="search" placeholder="Find a tag…" autocomplete="off" aria-label="Find a tag">
+          <div class="tagmenu-list" id="tagList" role="listbox" aria-label="Tags"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -905,8 +947,6 @@
   <input id="file" type="file" accept=".html,.htm,.jsx,.tsx,.md,.markdown,.bpmn,.pdf,.zip,.apk,.aab,.ipa" multiple hidden>
 
   <div id="results"></div>
-
-  <div id="tagbar" class="tagbar" hidden></div>
 
   <div id="list">
     <div class="section-head">
@@ -2224,32 +2264,98 @@
     for (const a of filtered.sort(byNewest)) rows.appendChild(buildItem(a, { showProject: hasProjects }));
   }
 
-  // The tag filter: every tag in use with its count. One tag at a time; picking the active one again
-  // clears the filter.
+  // The tag filter: a "Tags" menu beside the search, listing every tag in use with its count,
+  // alphabetically, with a box to narrow the list. One tag at a time; the button shows the active
+  // one, and "All tags" (or picking the active tag again) clears it.
   let activeTag = null;
+  let tagCounts = new Map();
+  let tagCursor = -1;
   function renderTagBar() {
-    const bar = $('tagbar');
-    const counts = new Map();
-    for (const a of allItems) for (const t of a.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
-    if (activeTag && !counts.has(activeTag)) activeTag = null;
-    bar.hidden = counts.size === 0;
-    bar.textContent = '';
-    for (const [tag, n] of [...counts].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))) {
+    tagCounts = new Map();
+    for (const a of allItems) for (const t of a.tags || []) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+    if (activeTag && !tagCounts.has(activeTag)) activeTag = null;
+    $('tagmenu').hidden = tagCounts.size === 0;
+    if (!tagCounts.size) closeTagMenu();
+    $('tagBtnLabel').textContent = activeTag ? '#' + activeTag : 'Tags';
+    $('tagBtn').classList.toggle('on', !!activeTag);
+    $('tagBtn').title = activeTag ? 'Filtered by #' + activeTag + ', click to change' : 'Filter by tag';
+    if (!$('tagPop').hidden) renderTagOptions();
+  }
+  function renderTagOptions() {
+    const list = $('tagList');
+    const q = $('tagFind').value.trim().toLowerCase().replace(/^#/, '');
+    list.textContent = '';
+    const opt = (cls, label, n, selected, onPick) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'tagfilter' + (tag === activeTag ? ' on' : '');
-      b.setAttribute('aria-pressed', tag === activeTag ? 'true' : 'false');
-      b.title = tag === activeTag ? 'Show every artifact' : 'Show only artifacts tagged #' + tag;
-      const label = document.createElement('span');
-      label.textContent = '#' + tag;
-      const count = document.createElement('span');
-      count.className = 'n';
-      count.textContent = n;
-      b.append(label, count);
-      b.addEventListener('click', () => setTagFilter(tag === activeTag ? null : tag));
-      bar.appendChild(b);
+      b.className = 'tagopt' + (cls ? ' ' + cls : '');
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', selected ? 'true' : 'false');
+      const tick = document.createElement('span');
+      tick.className = 'tick';
+      tick.textContent = selected ? '✓' : '';
+      const t = document.createElement('span');
+      t.className = 't';
+      t.textContent = label;
+      b.append(tick, t);
+      if (n !== null) { const c = document.createElement('span'); c.className = 'n'; c.textContent = n; b.appendChild(c); }
+      b.addEventListener('click', onPick);
+      list.appendChild(b);
+    };
+    if (!q) opt('all', 'All tags', null, !activeTag, () => pickTag(null));
+    const tags = [...tagCounts].filter(([t]) => !q || t.includes(q)).sort((x, y) => x[0].localeCompare(y[0]));
+    for (const [tag, n] of tags) opt('', '#' + tag, n, tag === activeTag, () => pickTag(tag === activeTag ? null : tag));
+    if (!list.children.length) {
+      const e = document.createElement('div');
+      e.className = 'tagmenu-empty';
+      e.textContent = 'No tag matches “' + q + '”.';
+      list.appendChild(e);
     }
+    tagCursor = q && tags.length ? 0 : -1;
+    paintTagCursor();
   }
+  function paintTagCursor() {
+    const opts = [...$('tagList').querySelectorAll('.tagopt')];
+    opts.forEach((o, i) => o.classList.toggle('cursor', i === tagCursor));
+    if (opts[tagCursor]) opts[tagCursor].scrollIntoView({ block: 'nearest' });
+  }
+  function openTagMenu() {
+    $('tagPop').hidden = false;
+    $('tagBtn').setAttribute('aria-expanded', 'true');
+    $('tagFind').value = '';
+    renderTagOptions();
+    $('tagFind').focus();
+  }
+  function closeTagMenu() {
+    if ($('tagPop').hidden) return;
+    $('tagPop').hidden = true;
+    $('tagBtn').setAttribute('aria-expanded', 'false');
+  }
+  function pickTag(tag) {
+    closeTagMenu();
+    $('tagBtn').focus();
+    setTagFilter(tag);
+  }
+  $('tagBtn').addEventListener('click', () => ($('tagPop').hidden ? openTagMenu() : closeTagMenu()));
+  $('tagFind').addEventListener('input', renderTagOptions);
+  $('tagFind').addEventListener('keydown', (e) => {
+    const opts = [...$('tagList').querySelectorAll('.tagopt')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!opts.length) return;
+      tagCursor = e.key === 'ArrowDown' ? (tagCursor + 1) % opts.length : (tagCursor <= 0 ? opts.length - 1 : tagCursor - 1);
+      paintTagCursor();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (opts[tagCursor]) opts[tagCursor].click();
+    } else if (e.key === 'Escape') {
+      // Close only the menu, not the search row or a popover behind it.
+      e.stopPropagation();
+      closeTagMenu();
+      $('tagBtn').focus();
+    }
+  });
+  document.addEventListener('click', (e) => { if (!$('tagmenu').contains(e.target)) closeTagMenu(); });
   function setTagFilter(tag) {
     activeTag = tag;
     renderList();
@@ -2425,10 +2531,13 @@
       // line 3 — project label (flat views only), tag chips, timestamp
       const meta = document.createElement('div');
       meta.className = 'item-meta';
-      const kind = document.createElement('span');
-      kind.className = 'kind';
-      kind.textContent = a.type;
-      meta.appendChild(kind);
+      // HTML is nearly every row, so only the other types say what they are.
+      if (a.type && a.type !== 'html') {
+        const kind = document.createElement('span');
+        kind.className = 'kind';
+        kind.textContent = a.type;
+        meta.appendChild(kind);
+      }
       if (opts.showProject && a.project) {
         const pt = document.createElement('button');
         pt.type = 'button';
@@ -2444,7 +2553,9 @@
       time.textContent = shortDate(a.updatedAt);
       time.title = (a.updatedAt || '').slice(0, 16).replace('T', ' ');
       meta.appendChild(time);
-      for (const t of a.tags || []) {
+      // Two tags at most, the active filter first so a filtered row always shows why it is there.
+      const rowTags = (a.tags || []).slice().sort((x, y) => (y === activeTag) - (x === activeTag));
+      for (const t of rowTags.slice(0, 2)) {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'chip';
@@ -2452,6 +2563,13 @@
         chip.title = 'Show only artifacts tagged #' + t;
         chip.addEventListener('click', (e) => { e.stopPropagation(); setTagFilter(t); });
         meta.appendChild(chip);
+      }
+      if (rowTags.length > 2) {
+        const more = document.createElement('span');
+        more.className = 'more-tags';
+        more.textContent = '+' + (rowTags.length - 2);
+        more.title = rowTags.slice(2).map((t) => '#' + t).join(' ');
+        meta.appendChild(more);
       }
       body.appendChild(meta);
 
