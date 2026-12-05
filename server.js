@@ -2662,21 +2662,27 @@ const unlockLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 10 });
 
 // Drives the dashboard's first-run vs login screen. Unauthenticated by design.
 app.get('/api/auth/session', (req, res) => {
-  res.json({ authenticated: !!sessionPrincipal(req), needsSetup: !auth.admin });
+  res.json({ authenticated: !!sessionPrincipal(req), needsSetup: auth.users.length === 0 });
 });
 
-// One-time admin creation: allowed only while no admin exists.
+// One-time admin creation: allowed only while no account exists.
 app.post('/api/auth/setup', async (req, res, next) => {
   try {
-    if (auth.admin) throw new ApiError(409, 'admin account already exists');
+    if (auth.users.length > 0) throw new ApiError(409, 'admin account already exists');
     const { username, password } = req.body || {};
     validateCredentials(username, password);
-    const admin = { username, ...(await hashPassword(password)) };
+    const admin = {
+      username,
+      role: 'admin',
+      ...(await hashPassword(password)),
+      sessionEpoch: 0,
+      createdAt: new Date().toISOString(),
+    };
     await update((a) => {
       // Checked again against the stored record: hashing takes ~100ms, and on a fleet another
       // replica can be claimed inside that window.
-      if (a.admin) throw new ApiError(409, 'admin account already exists');
-      a.admin = admin;
+      if (a.users.length > 0) throw new ApiError(409, 'admin account already exists');
+      a.users.push(admin);
     });
     await ensureSessionSecret();
     const csrf = await issueSession(res, username);
@@ -2763,14 +2769,16 @@ app.post('/api/auth/password', requireSession, async (req, res, next) => {
     // in. Capability links keep working — those are signed with sessionSecret.
     const rotated = crypto.randomBytes(32).toString('hex');
     await update(async (a) => {
-      if (!a.admin) throw new ApiError(409, 'no admin account');
+      const account = a.users.find((u) => u.username === a.admin?.username);
+      if (!account) throw new ApiError(409, 'no admin account');
       // The current password is checked against the stored record, not this process's cached
       // copy. On a fleet the cache can be a password change old, and accepting a superseded
       // password here would let it set a new one.
-      if (!(await verifyPassword(currentPassword, a.admin))) {
+      if (!(await verifyPassword(currentPassword, account))) {
         throw new ApiError(401, 'current password incorrect');
       }
-      a.admin = { username: a.admin.username, ...hashed };
+      // The `admin` mirror follows from `users` when update() writes the record.
+      Object.assign(account, hashed);
       a.adminSecret = rotated;
     });
     const csrf = await issueSession(res, auth.admin.username);

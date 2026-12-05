@@ -11,8 +11,10 @@ import {
   keyExpired,
   publicKey,
   readCookie,
+  ROLES,
   SESSION_COOKIE,
   signSession,
+  userExistsCI,
 } from '../lib/auth.js';
 
 const AUTH_KEY = 'auth.json';
@@ -528,7 +530,8 @@ test("one replica's write does not revert another replica's password change", as
   const { a, b, stored } = await twoReplicas();
 
   await a.update((rec) => {
-    rec.admin = { username: 'admin', salt: 'salt1', passwordHash: 'hash1' };
+    // `users` is the source of truth; the legacy `admin` mirror is derived on write.
+    Object.assign(rec.users[0], { salt: 'salt1', passwordHash: 'hash1' });
     rec.adminSecret = 'admin1';
   });
   // The trigger in production is not an admin action: touchKey refreshes lastUsedAt through
@@ -728,4 +731,101 @@ test('a replica adopts a secret another replica generated', async () => {
   assert.equal(typeof fromA, 'string');
   assert.equal(fromB, fromA);
   assert.equal(JSON.parse(storage.files.get(AUTH_KEY).toString()).sessionSecret, fromA);
+});
+
+// Dashboard accounts live in `users`. The legacy single `admin` field is still written on every
+// save, because a rollback to the previous version reads only that field and, finding none, would
+// show the setup screen to whoever asks first.
+const STORE_OPTS = { apiKey: 'bootstrap', baseUrl: 'http://localhost:3000' };
+
+test('legacy auth.json with admin migrates to users', async () => {
+  const storage = stubStorage({
+    version: 1,
+    admin: { username: 'greg', salt: 'salt0', passwordHash: 'hash0' },
+    keys: [],
+  });
+  const store = await createAuthStore(storage, STORE_OPTS);
+
+  assert.equal(store.auth.users.length, 1);
+  assert.equal(store.auth.users[0].username, 'greg');
+  assert.equal(store.auth.users[0].role, 'admin');
+  assert.equal(store.auth.users[0].sessionEpoch, 0);
+  assert.equal(store.auth.users[0].passwordHash, 'hash0');
+  assert.equal(store.auth.admin.username, 'greg');
+  assert.deepEqual(ROLES, ['admin', 'member']);
+});
+
+test('admin mirror survives every write', async () => {
+  const storage = stubStorage({
+    version: 1,
+    admin: { username: 'greg', salt: 'salt0', passwordHash: 'hash0' },
+    keys: [],
+  });
+  const store = await createAuthStore(storage, STORE_OPTS);
+  await store.update((a) => {
+    a.users.push({
+      username: 'bob',
+      role: 'member',
+      salt: 's1',
+      passwordHash: 'h1',
+      sessionEpoch: 0,
+      createdAt: new Date().toISOString(),
+    });
+  });
+
+  const written = JSON.parse(storage.files.get(AUTH_KEY).toString());
+  assert.equal(written.users.length, 2);
+  assert.equal(written.admin.username, 'greg');
+  assert.equal(written.admin.passwordHash, written.users[0].passwordHash);
+  assert.equal(store.auth.admin.username, 'greg');
+
+  // The mirror follows the first admin, and is null when none is left.
+  await store.update((a) => {
+    a.users = a.users.filter((u) => u.role !== 'admin');
+  });
+  assert.equal(JSON.parse(storage.files.get(AUTH_KEY).toString()).admin, null);
+  assert.equal(store.auth.admin, null);
+});
+
+test('env seed creates the first admin in users', async () => {
+  const store = await seedWith('ci-admin', 'ci-admin-password');
+
+  assert.equal(store.auth.users.length, 1);
+  const u = store.auth.users[0];
+  assert.equal(u.username, 'ci-admin');
+  assert.equal(u.role, 'admin');
+  assert.equal(u.sessionEpoch, 0);
+  assert.equal(typeof u.passwordHash, 'string');
+  assert.equal(typeof u.createdAt, 'string');
+});
+
+test('env seed is skipped when any user exists', async () => {
+  const store = await seedWith('seeded', 'seeded-password', {
+    version: 2,
+    users: [
+      {
+        username: 'bob',
+        role: 'member',
+        salt: 's1',
+        passwordHash: 'h1',
+        sessionEpoch: 0,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    keys: [],
+  });
+
+  assert.deepEqual(
+    store.auth.users.map((u) => u.username),
+    ['bob'],
+  );
+});
+
+test('findUser is exact and userExistsCI ignores case', async () => {
+  const store = await seedWith('Greg', 'greg-password');
+
+  assert.equal(store.findUser('Greg').username, 'Greg');
+  assert.equal(store.findUser('greg'), null);
+  assert.equal(userExistsCI(store.auth.users, 'gREG'), true);
+  assert.equal(userExistsCI(store.auth.users, 'other'), false);
 });
