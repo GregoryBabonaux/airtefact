@@ -7,6 +7,7 @@ import {
   AdminSeedError,
   AuthFileError,
   bumpEpoch,
+  newAccountEpoch,
   capTtlDays,
   hashKey,
   keyExpired,
@@ -797,7 +798,8 @@ test('env seed creates the first admin in users', async () => {
   const u = store.auth.users[0];
   assert.equal(u.username, 'ci-admin');
   assert.equal(u.role, 'admin');
-  assert.equal(u.sessionEpoch, 0);
+  // A new account starts at a random positive epoch, never 0 (see newAccountEpoch).
+  assert.ok(Number.isInteger(u.sessionEpoch) && u.sessionEpoch > 0, `epoch ${u.sessionEpoch}`);
   assert.equal(typeof u.passwordHash, 'string');
   assert.equal(typeof u.createdAt, 'string');
 });
@@ -947,4 +949,13 @@ test('requireAdmin answers 403 to a member session', async () => {
   };
   assert.deepEqual(guard(await cookieFor(store, 'ci-member')), { code: 403, nexted: false });
   assert.deepEqual(guard(await cookieFor(store, 'ci-admin')), { code: null, nexted: true });
+});
+
+test('newAccountEpoch is a random positive integer that bumpEpoch can move on', () => {
+  const draws = Array.from({ length: 50 }, () => newAccountEpoch());
+  for (const ep of draws) assert.ok(Number.isInteger(ep) && ep >= 1 && ep < 2 ** 31, `epoch ${ep}`);
+  assert.ok(new Set(draws).size > 1, 'epochs are not random');
+  const a = { users: [{ username: 'big', sessionEpoch: 2 ** 31 - 1 }] };
+  assert.equal(bumpEpoch(a, 'big'), true);
+  assert.equal(a.users[0].sessionEpoch, 2 ** 31);
 });

@@ -32,6 +32,7 @@ import {
   validateCredentials,
   parseKeyInput,
   userExistsCI,
+  newAccountEpoch,
 } from './lib/auth.js';
 import { assertKeepsAnAdmin, assertNotSelf, publicUser, validateRole } from './lib/users.js';
 import { SOURCE_EXT, dropOrphanObjects, dropStaleObjects } from './lib/artifact-files.js';
@@ -2685,7 +2686,7 @@ app.post('/api/auth/setup', async (req, res, next) => {
       username,
       role: 'admin',
       ...(await hashPassword(password)),
-      sessionEpoch: 0,
+      sessionEpoch: newAccountEpoch(),
       createdAt: new Date().toISOString(),
     };
     await update((a) => {
@@ -2905,7 +2906,7 @@ app.post('/api/users', requireAdmin, async (req, res, next) => {
       username,
       role,
       ...(await hashPassword(password)),
-      sessionEpoch: 0,
+      sessionEpoch: newAccountEpoch(),
       createdAt: new Date().toISOString(),
     };
     await update((a) => {

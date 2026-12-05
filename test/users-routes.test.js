@@ -205,6 +205,41 @@ test('deleted member\'s open session gets 401 at once', async (t) => {
   assert.equal(JSON.parse(line).by, ADMIN.username);
 });
 
+// The cookie names its account only by username and epoch. A re-created account that restarted
+// at epoch 0 would accept every cookie the deleted one had been issued, under the new role.
+test('a re-created username does not revive the deleted account\'s sessions', async (t) => {
+  const srv = await boot(t, [ADMIN, ALICE, CAROL]);
+  const admin = await login(srv, ADMIN);
+  const alice = await login(srv, ALICE);
+  const carol = await login(srv, CAROL);
+  // Re-created as an admin (the escalation) and as a member again (same role).
+  for (const [name, who, role] of [[ALICE.username, alice, 'admin'], [CAROL.username, carol, 'member']]) {
+    assert.equal((await asSession(srv, admin, 'DELETE', `/api/users/${name}`)).status, 204);
+    const again = await asSession(srv, admin, 'POST', '/api/users', { username: name, password: 'recreated-password', role });
+    assert.equal(again.status, 201);
+    assert.equal((await asSession(srv, who, 'GET', '/api/users')).status, 401, `${name}: /api/users`);
+    assert.equal((await asSession(srv, who, 'GET', '/api/artifacts')).status, 401, `${name}: /api/artifacts`);
+    const session = await (await fetch(`${srv.base}/api/auth/session`, { headers: { Cookie: who.cookie } })).json();
+    assert.equal(session.authenticated, false, `${name}: /api/auth/session`);
+    // The new account signs in normally.
+    const fresh = await login(srv, { username: name, password: 'recreated-password' });
+    assert.equal((await asSession(srv, fresh, 'GET', '/api/artifacts')).status, 200);
+  }
+});
+
+test('new accounts start at a random positive session epoch', async (t) => {
+  const srv = await boot(t, [ADMIN]);
+  assert.equal((await srv.api('POST', '/api/users', { username: 'bob', password: 'bob-password', role: 'member' })).status, 201);
+  assert.equal((await srv.api('POST', '/api/users', { username: 'eve', password: 'eve-password', role: 'member' })).status, 201);
+  const { readFile } = await import('node:fs/promises');
+  const path = await import('node:path');
+  const stored = JSON.parse(await readFile(path.join(srv.dataDir, 'artifacts', 'auth.json'), 'utf8'));
+  const epochs = stored.users.filter((u) => u.username !== ADMIN.username).map((u) => u.sessionEpoch);
+  for (const ep of epochs) assert.ok(Number.isInteger(ep) && ep > 0, `epoch ${ep}`);
+  // The seeded (migrated-shape) account keeps its 0.
+  assert.equal(stored.users.find((u) => u.username === ADMIN.username).sessionEpoch, 0);
+});
+
 test('cannot delete or demote the last admin', async (t) => {
   const srv = await boot(t, [ADMIN, ALICE]);
   const del = await srv.api('DELETE', `/api/users/${ADMIN.username}`);
