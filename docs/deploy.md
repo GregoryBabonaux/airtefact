@@ -52,16 +52,16 @@ Or keep the configuration in a file: `cp .env.example .env`, edit it, then `npm 
 | `APP_MAX_MB` | no | `200` | Largest app build (`.apk`, `.aab`, `.ipa`) the upload routes accept, in MB. The file is held in memory while it is checked. A value that is not a number from 1 to 4096 uses 200. See [app builds](formats.md#app-builds-apk-aab-ipa). |
 | `CAP_TOKEN_TTL_DAYS` | no | `30` | Lifetime of a capability share link (`?k=` token) for `private`/`password` artifacts. A value that is not a positive number (a typo, `0`, a negative) logs a warning and uses 30. |
 
-Day-to-day, give CLI and MCP clients scoped [managed API keys](auth.md) rather than the bootstrap key. Auth state (the admin account, two HMAC secrets, and the managed keys) persists under a reserved `auth.json` object through the storage backend, so it survives a restart on any backend that is itself durable (see [storage backends](#storage-backends)) with no migration. Like the frame config, it is loaded at boot and cached in memory; every write reloads it, so the cache is also as fresh as the last write this process made.
+Day-to-day, give CLI and MCP clients scoped [managed API keys](auth.md) rather than the bootstrap key. Auth state (the `users` list with its password hashes, an `admin` mirror of the first admin, two HMAC secrets, and the managed keys) persists under a reserved `auth.json` object through the storage backend, so it survives a restart on any backend that is itself durable (see [storage backends](#storage-backends)) with no migration. Like the frame config, it is loaded at boot and cached in memory; every write reloads it, so the cache is also as fresh as the last write this process made.
 
 The two secrets are separate on purpose, and neither is written at boot:
 
 - `adminSecret` signs the admin session cookie. It is generated the first time a session is issued, which is the first login or completing the dashboard setup screen.
 - `sessionSecret` signs capability links (`?k=`) and the per-slug unlock cookies. It is generated at whichever comes first: completing the dashboard setup screen, or the first `private` or `password` publish.
 
-Keeping them apart is what lets a password change sign out every admin session without breaking share links that are already out there.
+Keeping them apart is what lets a password change sign out that account's sessions without breaking share links that are already out there.
 
-`auth.json` holds both secrets, the admin password hash and salt, and a sha256 of every managed key, so treat it as a secret file. On the `local` backend it is `${DATA_DIR}/artifacts/auth.json`, written mode `0644`; `chmod 600` it and give it to the user the server runs as. The server does not tighten the mode for you.
+`auth.json` holds both secrets, every account's password hash and salt, and a sha256 of every managed key, so treat it as a secret file. On the `local` backend it is `${DATA_DIR}/artifacts/auth.json`, written mode `0644`; `chmod 600` it and give it to the user the server runs as. The server does not tighten the mode for you.
 
 ### Running multiple replicas
 
@@ -174,7 +174,7 @@ up empty.
 > so their hardening headers, `noindex`, and expiry/disable checks apply. A public bucket (or a
 > browser-facing CDN/presigned URL) would bypass all of that and expose every artifact — see
 > [SECURITY.md](../SECURITY.md). The bucket also holds `auth.json`, so a public one hands out
-> both signing secrets and the admin password hash. Never make the bucket or its objects public.
+> both signing secrets and the account password hashes. Never make the bucket or its objects public.
 
 ### git (commit every change to a git remote)
 
@@ -208,7 +208,7 @@ JavaScript (no `git` binary, no shell), so a slug or filename can never be run a
 > - **The remote MUST be private.** A public repo makes every artifact browsable and indexable
 >   on the host, defeating unguessable slugs, `noindex`, and expiry/disable — see
 >   [SECURITY.md](../SECURITY.md). `auth.json` is staged and pushed like any other object, so
->   the remote also carries both signing secrets, the admin password hash, and every managed
+>   the remote also carries both signing secrets, the account password hashes, and every managed
 >   key's hash, and keeps them in history after a rotation.
 > - **Single writer.** Run exactly one instance against a given branch. The git backend pushes
 >   on every change; two concurrent writers would produce non-fast-forward rejections. A failed

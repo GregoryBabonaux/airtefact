@@ -222,7 +222,7 @@ curl -H "Authorization: Bearer $KEY" https://artifacts.example.com/api/artifacts
 
 Give CLI and MCP their own least-privilege keys (e.g. `publish`) so a leaked token can't delete or reconfigure, and revoke them individually without disturbing anything else.
 
-The `/api/artifacts*` and `/api/config` routes accept the **admin session cookie as well as** a bearer key. That is how the dashboard calls them without carrying a token in the browser. `/mcp` stays bearer-only.
+The `/api/artifacts*` and `/api/config` routes accept a **dashboard session cookie as well as** a bearer key. Scopes follow the account's role: a member session gets `publish`, an admin session gets `full`. That is how the dashboard calls them without carrying a token in the browser. `/mcp` stays bearer-only.
 
 Every call made with the session cookie must also send the session's CSRF token in an
 `X-Artifacts-Csrf` header. `POST /api/auth/login`, `POST /api/auth/setup` and
