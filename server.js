@@ -31,7 +31,9 @@ import {
   validatePassword,
   validateCredentials,
   parseKeyInput,
+  userExistsCI,
 } from './lib/auth.js';
+import { assertKeepsAnAdmin, assertNotSelf, publicUser, validateRole } from './lib/users.js';
 import { SOURCE_EXT, dropOrphanObjects, dropStaleObjects } from './lib/artifact-files.js';
 import {
   APP_MIME,
@@ -2876,6 +2878,95 @@ app.delete('/api/keys/:id', requireAdmin, async (req, res, next) => {
       a.keys.splice(idx, 1);
     });
     res.json({ deleted: req.params.id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Dashboard accounts: admin session or bootstrap admin bearer only, like the key routes. Every
+// rule (unique name, last admin, not yourself) is checked inside update()'s mutate against the
+// stored record, so a replica whose cache is a change behind cannot slip past one. `:username`
+// matches exactly, like login; uniqueness on create ignores case.
+// The bootstrap bearer belongs to no account, so the log names it by what it is.
+const actorOf = (principal) => principal.username || 'bootstrap-key';
+
+app.get('/api/users', requireAdmin, (req, res) => {
+  // A null left in the list by a hand edit has nothing to show and nothing PATCH could address.
+  res.json(auth.users.filter((u) => u && typeof u.username === 'string').map(publicUser));
+});
+
+app.post('/api/users', requireAdmin, async (req, res, next) => {
+  try {
+    const { username, password, role } = req.body || {};
+    validateCredentials(username, password);
+    validateRole(role);
+    // Hashed before the write: scrypt takes ~100ms and update() serializes every auth write.
+    const user = {
+      username,
+      role,
+      ...(await hashPassword(password)),
+      sessionEpoch: 0,
+      createdAt: new Date().toISOString(),
+    };
+    await update((a) => {
+      if (userExistsCI(a.users, username)) throw new ApiError(409, 'username already taken');
+      a.users.push(user);
+    });
+    logAuth('user-create', { ip: clientIp(req), username, by: actorOf(req.principal) });
+    res.status(201).json(publicUser(user));
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.patch('/api/users/:username', requireAdmin, async (req, res, next) => {
+  try {
+    const { username } = req.params;
+    const { role, password } = req.body || {};
+    if (role === undefined && password === undefined) {
+      throw new ApiError(400, 'nothing to update: send role or password');
+    }
+    if (role !== undefined) validateRole(role);
+    if (password !== undefined) validatePassword(password);
+    const hashed = password !== undefined ? await hashPassword(password) : null;
+    const updated = await update((a) => {
+      const account = a.users.find((u) => u?.username === username);
+      if (!account) throw new ApiError(404, 'no such account');
+      if (role !== undefined) {
+        if (role !== 'admin') assertKeepsAnAdmin(a.users, { demote: username });
+        // No epoch bump: scopes are worked out from the stored role on every request, so a
+        // promotion or demotion applies to open sessions at once.
+        account.role = role;
+      }
+      if (hashed) {
+        Object.assign(account, hashed);
+        // A reset is how an admin cuts off a member whose password leaked: every session that
+        // account holds dies, and nobody else's.
+        bumpEpoch(a, username);
+      }
+      return publicUser(account);
+    });
+    logAuth('user-update', { ip: clientIp(req), username, by: actorOf(req.principal) });
+    res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.delete('/api/users/:username', requireAdmin, async (req, res, next) => {
+  try {
+    const { username } = req.params;
+    await update((a) => {
+      const idx = a.users.findIndex((u) => u?.username === username);
+      if (idx === -1) throw new ApiError(404, 'no such account');
+      assertNotSelf(req.principal, username);
+      assertKeepsAnAdmin(a.users, { remove: username });
+      // The account's open sessions die with it: sessionPrincipal refuses a cookie whose account
+      // is gone, and update() refreshes this process's cache before answering.
+      a.users.splice(idx, 1);
+    });
+    logAuth('user-delete', { ip: clientIp(req), username, by: actorOf(req.principal) });
+    res.status(204).end();
   } catch (err) {
     next(err);
   }
