@@ -436,6 +436,24 @@
     line-height: 1.4; margin-top: 0;
   }
   .saved { color: var(--rose); font-size: 13px; }
+  .saved.err { color: var(--brick); }
+  /* Its own column inside the settings column, so `hidden` can drop the whole block at once. */
+  .settings .accounts { display: flex; flex-direction: column; gap: 14px; }
+  .settings .accounts[hidden], .settings .desc[hidden] { display: none; }
+  /* The settings panel is 300px, too narrow for a name and two buttons on one line: the buttons
+     drop under the name instead of squeezing it into a column. */
+  .settings .accounts .key-row { flex-wrap: wrap; }
+  .settings .accounts .foot button { flex: none; }
+
+  /* The signed-in account, beside Sign out. Mono and dim: it is a label, not a control. */
+  .whoami {
+    font-family: var(--f-mono); font-size: 11px; color: var(--taupe-dim);
+    max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .whoami:empty { display: none; }
+  /* A member's session is scope publish: the server refuses keys, settings writes and deletes
+     with 403. These only spare the member buttons that cannot work. */
+  body.member #keysBtn, body.member #homeKeys, body.member #saveSettings { display: none; }
 
   /* ---- api keys panel ---- */
   .keys { display: flex; flex-direction: column; gap: 14px; }
@@ -760,6 +778,7 @@
       <button class="iconbtn" id="keysBtn" aria-label="API keys" aria-expanded="false" title="API keys">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1 -4.069 0l-.301 -.301l-6.558 6.558a2 2 0 0 1 -1.239 .578l-.175 .008h-1.977a1 1 0 0 1 -.993 -.883l-.007 -.117v-1.977a2 2 0 0 1 .467 -1.284l.119 -.13l.414 -.414h2v-2h2v-2l2.144 -2.144l-.301 -.301a2.877 2.877 0 0 1 0 -4.069l2.643 -2.643a2.877 2.877 0 0 1 4.069 0z"></path><path d="M15 9h.01"></path></svg>
       </button>
+      <span class="whoami" id="whoami"></span>
       <button class="iconbtn" id="logout" aria-label="Sign out" title="Sign out">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2"></path><path d="M9 12h12l-3 -3"></path><path d="M18 15l3 -3"></path></svg>
       </button>
@@ -899,6 +918,27 @@
               <span class="fielderr" id="brandErrFooterText" role="status"></span>
             </div>
             <div class="foot"><button id="saveSettings">Save settings</button><span class="saved" id="settingsSaved" role="status" aria-live="polite"></span></div>
+            <span class="desc" id="settingsReadOnly" hidden>Only an admin can change these settings.</span>
+            <!-- Admins only. The server answers 403 to a member on every /api/users call anyway;
+                 hiding the section just keeps a member from meeting a form that cannot work. -->
+            <div class="accounts" id="accountsSection" hidden>
+              <h4>Accounts</h4>
+              <span class="desc">Everyone signed in shares the same artifacts. A member can publish and edit, but cannot delete artifacts, change settings, or manage keys and accounts.</span>
+              <div id="userList" class="key-list"></div>
+              <div class="f">
+                <label for="newUserName">Username</label>
+                <input type="text" id="newUserName" maxlength="32" autocomplete="off" spellcheck="false" autocapitalize="off">
+              </div>
+              <div class="f">
+                <label for="newUserPass">Password</label>
+                <input type="password" id="newUserPass" autocomplete="new-password" placeholder="at least 8 characters">
+              </div>
+              <div class="f">
+                <label for="newUserRole">Role</label>
+                <select id="newUserRole"><option value="member">Member</option><option value="admin">Admin</option></select>
+              </div>
+              <div class="foot"><button id="addUser">Add account</button><span class="saved" id="userMsg" role="status" aria-live="polite"></span></div>
+            </div>
           </div>
         </div>
       </div>
@@ -1135,6 +1175,20 @@
   // origin. Filled by loadConfig; the QR dialog shows it.
   let serverBaseUrl = location.origin;
 
+  // Who is signed in, from the session or the sign-in response. A response with no role comes
+  // from a server older than accounts, where the one account is the admin.
+  let ME = { username: '', role: 'admin' };
+  const isAdmin = () => ME.role === 'admin';
+
+  function setAccount(d) {
+    ME = { username: (d && d.username) || '', role: (d && d.role) || 'admin' };
+    document.body.classList.toggle('member', !isAdmin());
+    $('whoami').textContent = ME.username;
+    $('whoami').title = ME.username ? 'Signed in as ' + ME.username + ' (' + ME.role + ')' : '';
+    $('accountsSection').hidden = !isAdmin();
+    $('settingsReadOnly').hidden = isAdmin();
+  }
+
   function showApp() {
     $('lock').style.display = 'none';
     $('app').style.display = 'grid';
@@ -1174,6 +1228,7 @@
         const d = await res.json().catch(() => ({}));
         CSRF = d.csrf || '';
         SETUP = false;
+        setAccount(d);
         showApp();
       } else {
         const d = await res.json().catch(() => ({}));
@@ -1851,6 +1906,9 @@
     }
     try {
       const res = await fetch('/api/artifacts', { headers: headers() });
+      // The session is gone: the account was removed, its password reset, or it signed out on
+      // another device. Back to the sign-in screen rather than an empty list.
+      if (res.status === 401) { SETUP = false; return showLock(); }
       if (!res.ok) { if (rows) rows.querySelectorAll('.skel').forEach((s) => s.remove()); return; }
       allItems = await res.json();
       refreshProjectOptions();
@@ -2889,7 +2947,8 @@
           patchItem(a, { disabled: !a.disabled }, { disabled: !a.disabled || undefined });
         });
 
-        menuItem(menu, 'Delete', 'del', async () => {
+        // A member's session cannot delete (403), so a member is not offered the item.
+        if (isAdmin()) menuItem(menu, 'Delete', 'del', async () => {
           const ok = await dialog({
             title: 'Delete “' + a.slug + '”?',
             body: 'This permanently removes the artifact.',
@@ -3259,6 +3318,124 @@
     }
   }));
 
+  // ---- accounts (admins only, inside Settings) ----
+
+  async function loadUsers() {
+    if (!isAdmin()) return;
+    try {
+      const res = await fetch('/api/users', { headers: csrfHeader() });
+      if (!res.ok) return;
+      renderUsers(await res.json());
+    } catch {}
+  }
+
+  function renderUsers(users) {
+    const box = $('userList');
+    box.innerHTML = '';
+    for (const u of users) box.appendChild(buildUserRow(u));
+  }
+
+  function buildUserRow(u) {
+    const row = document.createElement('div');
+    row.className = 'key-row';
+    const self = u.username === ME.username;
+
+    const meta = document.createElement('div');
+    meta.className = 'kmeta';
+    const name = document.createElement('div');
+    name.className = 'kname';
+    name.textContent = u.username + ' · ' + u.role + (self ? ' · you' : '');
+    meta.append(name);
+    // The admin carried over from the single-account days has no creation date: say nothing
+    // rather than invent one.
+    if (u.createdAt) {
+      const sub = document.createElement('div');
+      sub.className = 'ksub';
+      sub.textContent = 'added ' + String(u.createdAt).slice(0, 10);
+      meta.append(sub);
+    }
+    row.append(meta);
+
+    // Not on your own row. Resetting your own password through this route ends your session
+    // with no new cookie to replace it, and the server refuses to delete the account in use.
+    if (self) return row;
+
+    const acts = document.createElement('div');
+    acts.className = 'kacts';
+    const reset = actBtn('Reset password', 'tgl');
+    reset.addEventListener('click', async () => {
+      const password = await dialog({
+        title: 'New password for “' + u.username + '”',
+        body: 'At least 8 characters. Every session ' + u.username + ' has open ends now; pass the new password on yourself.',
+        input: true, password: true, confirmText: 'Reset password',
+      });
+      if (password === null) return;
+      try {
+        const res = await fetch('/api/users/' + encodeURIComponent(u.username), {
+          method: 'PATCH', headers: headers(), body: JSON.stringify({ password }),
+        });
+        if (res.ok) return toast('Password reset for ' + u.username + '.');
+        const d = await res.json().catch(() => ({}));
+        toast(d.error || 'Reset failed.', true);
+      } catch {
+        toast('Reset failed. Check your connection and try again.', true);
+      }
+    });
+    const del = actBtn('Remove', 'del');
+    del.addEventListener('click', async () => {
+      const ok = await dialog({
+        title: 'Remove “' + u.username + '”?',
+        body: 'They are signed out everywhere and can no longer sign in. Their artifacts stay.',
+        confirmText: 'Remove', danger: true,
+      });
+      if (!ok) return;
+      try {
+        const res = await fetch('/api/users/' + encodeURIComponent(u.username), { method: 'DELETE', headers: csrfHeader() });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          toast(d.error || 'Remove failed.', true);
+        }
+      } catch {
+        toast('Remove failed. Check your connection and try again.', true);
+      }
+      loadUsers();
+    });
+    acts.append(reset, del);
+    row.append(acts);
+    return row;
+  }
+
+  $('addUser').addEventListener('click', () => busy($('addUser'), 'Adding…', async () => {
+    const msg = $('userMsg');
+    msg.textContent = '';
+    msg.classList.remove('err');
+    const body = {
+      username: $('newUserName').value.trim(),
+      password: $('newUserPass').value,
+      role: $('newUserRole').value,
+    };
+    try {
+      const res = await fetch('/api/users', { method: 'POST', headers: headers(), body: JSON.stringify(body) });
+      if (res.ok) {
+        $('newUserName').value = '';
+        $('newUserPass').value = '';
+        $('newUserRole').value = 'member';
+        msg.textContent = 'Added';
+        setTimeout(() => { if (msg.textContent === 'Added') msg.textContent = ''; }, 1500);
+        loadUsers();
+      } else {
+        // The server's words as they come: "username already taken", the username and
+        // password rules, and the rest.
+        const d = await res.json().catch(() => ({}));
+        msg.classList.add('err');
+        msg.textContent = d.error || 'Add failed';
+      }
+    } catch {
+      msg.classList.add('err');
+      msg.textContent = 'Network error';
+    }
+  }));
+
   // ---- app bar popovers + search reveal ----
 
   const POPS = {
@@ -3300,7 +3477,7 @@
   }
 
   $('newBtn').addEventListener('click', () => { exitDuplicateMode(); togglePop('compose'); });
-  $('settingsBtn').addEventListener('click', () => togglePop('settings'));
+  $('settingsBtn').addEventListener('click', () => { togglePop('settings'); loadUsers(); });
   $('keysBtn').addEventListener('click', () => { togglePop('keys'); loadKeys(); });
   // stopPropagation: the click that opens a popover from the home page must not also count as the
   // outside click that closes it.
@@ -3325,7 +3502,7 @@
       const s = await fetch('/api/auth/session').then((r) => r.json());
       // Signed in but holding no token (the page came from a cache or a frame) is treated as
       // signed out: signing in again hands one back.
-      if (s.authenticated && CSRF) return showApp();
+      if (s.authenticated && CSRF) { setAccount(s); return showApp(); }
       SETUP = !!s.needsSetup;
     } catch {}
     showLock();
