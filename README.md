@@ -80,7 +80,7 @@ Everything [anvilnine/artifacts](https://github.com/anvilnine/artifacts) does is
   diagrams, PDF, zipped static sites, redirects, and APK/AAB/IPA builds with an install page.
 - **Publishing from anywhere:** drag and drop in the dashboard, the [CLI](docs/cli.md), the
   [REST API](docs/api.md) and the built-in [MCP server](docs/mcp.md).
-- **Access control:** one admin account, scoped and revocable API keys (`read`, `publish`, `full`),
+- **Access control:** admin and member accounts, scoped and revocable API keys (`read`, `publish`, `full`),
   private artifacts opened through signed capability links you can rotate, password-protected
   artifacts, unguessable slugs and `noindex` everywhere.
 - **Storage backends:** plain files (default), S3-compatible buckets, a git remote, Postgres or

@@ -38,7 +38,7 @@ GET    /a/:slug/manifest.plist  an ipa's install manifest for itms-services (?t=
 POST   /a/:slug/unlock       {password} → sets a per-slug unlock cookie (password mode only)
 ```
 
-The `[read|publish|full]` tag on each route is the minimum key scope required (`full` implies `publish` implies `read`). Admin session + managed-key endpoints (`/api/auth/*`, `/api/keys*`) are documented in [Auth & API keys](auth.md).
+The `[read|publish|full]` tag on each route is the minimum key scope required (`full` implies `publish` implies `read`). Admin session, account and managed-key endpoints (`/api/auth/*`, `/api/users*`, `/api/keys*`) are documented in [Auth & API keys](auth.md).
 
 Semantics:
 

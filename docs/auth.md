@@ -2,18 +2,18 @@
 
 Two credential types, split by who is calling. ([← back to README](../README.md))
 
-- **Admin session** — a human logs into the dashboard with a username + password. Backed by a signed, HttpOnly session cookie. One admin account per instance.
-- **Managed API keys** — scoped bearer tokens for machines (CLI, MCP, scripts). Named, revocable, optionally expiring, with last-used tracking.
+- **Dashboard session**: a human logs into the dashboard with a username and password. Backed by a signed, HttpOnly session cookie. An instance has one or more accounts, each an `admin` or a `member` (see [Accounts and roles](#accounts-and-roles)).
+- **Managed API keys**: scoped bearer tokens for machines (CLI, MCP, scripts). Named, revocable, optionally expiring, with last-used tracking.
 
-The original `ARTIFACTS_API_KEY` still works: it is the all-scope **bootstrap admin bearer** — a break-glass token that authenticates writes, the MCP endpoint, and key management. It is required at boot. Prefer minting scoped managed keys for daily use.
+The original `ARTIFACTS_API_KEY` still works. It is the all-scope **bootstrap admin bearer**, a break-glass token that authenticates writes, the MCP endpoint, and key management. It is required at boot. Prefer minting scoped managed keys for daily use.
 
-Everything is stored under a reserved `auth.json` object through the same storage backend as your artifacts, so it survives a container restart on every backend (local/s3/git/postgres/sqlite) with no database migration. Passwords are scrypt-hashed; API keys are stored as sha256 hashes with only an `ah_xxxxxxxx…` prefix kept for display — the full token is shown once at creation and is not recoverable.
+Everything is stored under a reserved `auth.json` object through the same storage backend as your artifacts, so it survives a container restart on every backend (local/s3/git/postgres/sqlite) with no database migration. Passwords are scrypt-hashed; API keys are stored as sha256 hashes with only an `ah_xxxxxxxx...` prefix kept for display. The full token is shown once at creation and is not recoverable.
 
 ## First-run setup
 
-On first boot no admin exists. Either:
+On first boot no account exists. Either:
 
-- Open the dashboard — it shows a one-time **Create admin account** screen (username + password). Whoever creates it is the admin; no second account can be created afterward.
+- Open the dashboard. It shows a one-time **Create admin account** screen (username and password). Whoever creates it is the first admin. The screen only appears while no account exists; later accounts are added by an admin from Settings, see [Accounts and roles](#accounts-and-roles).
 - Or seed it from env before boot:
 
 ```bash
@@ -37,8 +37,49 @@ characters. Refusing to start. ...
 ```
 
 Nothing is written on that path, so fix the two variables and boot again. The seed only runs
-when there is no admin yet, so a stale value in the environment cannot lock you out of an
-instance that already has one.
+when there is no account yet, so a stale value in the environment cannot lock you out of an
+instance that already has accounts.
+
+## Accounts and roles
+
+Every dashboard account has a role. All accounts share one artifact space: members see and edit the
+same artifacts as admins. Per-account privacy is not part of this.
+
+| Role | Can do |
+|---|---|
+| `admin` | everything: delete artifacts, change config, manage API keys, manage accounts |
+| `member` | what the `publish` scope allows: read, publish, edit and comment on artifacts |
+
+A member cannot delete an artifact, call `PUT /api/config`, mint or revoke API keys, or manage
+accounts. The dashboard hides those actions for members, and the server refuses them with `403`.
+The login and setup responses and `GET /api/auth/session` report the role, so a client can tell.
+
+Admins manage accounts from the **Accounts** section of the Settings popover: add an account, reset a
+password, or remove one. The same actions are available over REST. The caller is an admin session
+(with its CSRF token) or the bootstrap `ARTIFACTS_API_KEY` bearer.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/users` | list accounts as `[{ username, role, createdAt }]` |
+| `POST` | `/api/users` | `{ username, password, role }`, answers `201`; `409` if the username is taken |
+| `PATCH` | `/api/users/:username` | `{ role?, password? }`; a password change signs that account out |
+| `DELETE` | `/api/users/:username` | answers `204` |
+
+Errors: `400` for an invalid role, username or password, `404 no such account`,
+`409 at least one admin is required` (demoting or deleting the last admin) and
+`409 you cannot delete your own account`. Usernames are unique case-insensitively, but login is
+case-sensitive: sign in with the name exactly as it was created. The username and password rules are
+the ones listed under [First-run setup](#first-run-setup).
+
+### Rolling back
+
+`auth.json` still carries an `admin` entry that mirrors the first admin, so an older version can read
+the file and the first admin can sign in. Two things go wrong on that version:
+
+- Its first write to `auth.json` drops the `users` list, so every member account is lost.
+- It ignores per-account session epochs, so cookies revoked by an earlier logout or password change
+  become valid again until they expire. After a rollback, sign out once. On the old version that
+  rotates the session secret and revokes them all.
 
 ## Scopes
 
@@ -48,7 +89,7 @@ instance that already has one.
 | `publish` | create / replace / patch artifacts, all MCP mutation tools (implies `read`) |
 | `full` | delete, write config, MCP `delete_artifact` (implies `publish`) |
 
-A key carries one or more scopes; its effective level is the highest. Minting, listing, and revoking keys is **not** a scope — it requires the admin session or the bootstrap key. A managed key, even a `full` one, cannot manage keys.
+A key carries one or more scopes; its effective level is the highest. Minting, listing, and revoking keys is **not** a scope. It requires an admin session or the bootstrap key. A managed key, even a `full` one, cannot manage keys.
 
 ## Managing keys
 
@@ -134,28 +175,30 @@ it read at boot, so it would keep using the old admin and the old keys until it 
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/auth/session` | `{ authenticated, needsSetup }` |
-| `POST` | `/api/auth/setup` | create the admin account (only while none exists) |
-| `POST` | `/api/auth/login` | `{ username, password }` → sets session cookie |
-| `POST` | `/api/auth/logout` | clears the cookie and refuses every session token issued so far |
+| `GET` | `/api/auth/session` | `{ authenticated, needsSetup, username?, role? }` |
+| `POST` | `/api/auth/setup` | create the first admin account (only while no account exists) |
+| `POST` | `/api/auth/login` | `{ username, password }`, sets the session cookie, answers `{ username, role, csrf }` |
+| `POST` | `/api/auth/logout` | clears the cookie and refuses every session token this account was issued so far |
 | `POST` | `/api/auth/password` | `{ currentPassword, newPassword }` (logged in) |
 
-`POST /api/auth/login` is rate-limited to 10 failures per 15 minutes per client IP (a `429` with `Retry-After` after that); a successful login never consumes budget. Client-IP resolution honors `TRUST_PROXY` — see [rate limiting and the edge](deploy.md#rate-limiting-and-the-edge). Credential routes cap the request body at 16 kB.
+`POST /api/auth/login` is rate-limited to 10 failures per 15 minutes per client IP (a `429` with `Retry-After` after that); a successful login never consumes budget. Client-IP resolution honors `TRUST_PROXY`. See [rate limiting and the edge](deploy.md#rate-limiting-and-the-edge). Credential routes cap the request body at 16 kB.
 
 A session cookie lasts 30 days from the login that issued it. The expiry is carried in the cookie
 itself, so a cookie that does not name one, or names one the server cannot read as a number, is
 refused rather than treated as a session with no end. The same rule covers capability links and
 unlock cookies.
 
-Logging out signs out every admin session on the instance that served it, not only the browser that
-asked. The cookie is a signed payload and the server keeps no record of it. Clearing it in one
-browser leaves every other copy live for the rest of its 30 days: a copy taken off a shared machine,
-a backup or a proxy log. So logout rotates the secret that signs admin sessions, and that refuses
-all of them at once. This account is single-admin, so that is the whole set.
+Sessions are per account. Logging out signs out every session of that account on the instance that
+served it, not only the browser that asked, and leaves other accounts signed in. The cookie is a
+signed payload and the server keeps no record of it. Clearing it in one browser leaves every other
+copy live for the rest of its 30 days: a copy taken off a shared machine, a backup or a proxy log.
+So each account carries a session epoch that is signed into its cookies, and logout bumps it. Every
+cookie issued before the bump is refused. New accounts start at a random epoch, so a cookie from a
+deleted account cannot match an account later created under the same name.
 
-Three things that rotation does not do. A logout sent without a live session answers `200` and
+Three things that logout does not do. A logout sent without a live session answers `200` and
 changes nothing, so a caller who does not already carry the operator's cookie cannot trigger it.
-Managed API keys and the bootstrap key are unaffected. Capability links and unlock cookies are
+Managed API keys and the bootstrap key are unaffected, and so are the sessions of other accounts. Capability links and unlock cookies are
 signed with a separate secret and keep working, the same way they survive a password change.
 
 The cookie is `SameSite=Strict`, so another site cannot borrow it. Artifact content is served from
@@ -164,14 +207,14 @@ reach every other route the cookie opens. Publish only content you trust, or run
 separate hostname.
 
 On more than one replica a logout revokes nothing on its own: the other replicas keep honoring the
-old secret until something writes on them, so a captured cookie stays a live admin credential
+old secret until something writes on them, so a captured cookie stays a live credential
 there. See [running multiple replicas](deploy.md#running-multiple-replicas).
 
-Changing the password signs out every other admin session on the instance that served the change. The browser making the change gets a fresh cookie and stays signed in, so use it if you think a session cookie leaked. On more than one replica it revokes nothing on its own, and the same goes for revoking a key: see [running multiple replicas](deploy.md#running-multiple-replicas). Capability links for private and password artifacts are signed with a separate secret and keep working; revoke those per artifact with `PATCH {"rotateToken": true}`.
+Changing a password signs out every other session of that account on the instance that served the change. An admin resetting another account's password signs that account out entirely. The browser making the change gets a fresh cookie and stays signed in, so use it if you think a session cookie leaked. On more than one replica it revokes nothing on its own, and the same goes for revoking a key: see [running multiple replicas](deploy.md#running-multiple-replicas). Capability links for private and password artifacts are signed with a separate secret and keep working; revoke those per artifact with `PATCH {"rotateToken": true}`.
 
 ## Using a key
 
-Same as before — send it as a bearer token:
+Same as before: send it as a bearer token:
 
 ```bash
 curl -H "Authorization: Bearer $KEY" https://artifacts.example.com/api/artifacts
@@ -179,7 +222,7 @@ curl -H "Authorization: Bearer $KEY" https://artifacts.example.com/api/artifacts
 
 Give CLI and MCP their own least-privilege keys (e.g. `publish`) so a leaked token can't delete or reconfigure, and revoke them individually without disturbing anything else.
 
-The `/api/artifacts*` and `/api/config` routes accept the **admin session cookie as well as** a bearer key — that is how the dashboard calls them without carrying a token in the browser. `/mcp` stays bearer-only.
+The `/api/artifacts*` and `/api/config` routes accept the **admin session cookie as well as** a bearer key. That is how the dashboard calls them without carrying a token in the browser. `/mcp` stays bearer-only.
 
 Every call made with the session cookie must also send the session's CSRF token in an
 `X-Artifacts-Csrf` header. `POST /api/auth/login`, `POST /api/auth/setup` and
@@ -193,9 +236,9 @@ without script. Bearer callers send no token.
 
 ## Artifact visibility (a third, per-artifact credential)
 
-Separate from admin/keys, each artifact can be `public`, `private` (the **default**), or `password` — see [Visibility](api.md#visibility). Viewing a gated artifact uses neither the admin session nor an API key.
+Separate from admin/keys, each artifact can be `public`, `private` (the **default**), or `password`. See [Visibility](api.md#visibility). Viewing a gated artifact uses neither the admin session nor an API key.
 
-- **`private`** is viewed through a **capability link**: the artifact's write returns a `?k=<token>` URL. Opening it sets a signed, HttpOnly unlock cookie scoped to `Path=/a/<slug>` and `302`s to a clean URL. No password is involved, so there is no admin-credential prompt on the artifact origin to phish. The token is an HMAC grant (`typ:'cap'`, bound to the slug and a per-artifact epoch) — no per-artifact secret is stored.
+- **`private`** is viewed through a **capability link**: the artifact's write returns a `?k=<token>` URL. Opening it sets a signed, HttpOnly unlock cookie scoped to `Path=/a/<slug>` and `302`s to a clean URL. No password is involved, so there is no admin-credential prompt on the artifact origin to phish. The token is an HMAC grant (`typ:'cap'`, bound to the slug and a per-artifact epoch). No per-artifact secret is stored.
 - **`password`** validates the artifact's own shared password at `POST /a/:slug/unlock`, which sets the same kind of unlock cookie. Rate-limited to 10 failures per hour per client IP + slug.
 
 Both the capability token and the unlock cookie bind the artifact's epoch, so `PATCH {"rotateToken": true}` (bump the epoch) revokes every issued link **and** every live cookie for that slug on the next request. Absent a rotate, tokens lapse at `CAP_TOKEN_TTL_DAYS` (default 30) and cookies at their 7-day TTL.

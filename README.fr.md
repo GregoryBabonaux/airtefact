@@ -87,7 +87,7 @@ Tout ce que fait [anvilnine/artifacts](https://github.com/anvilnine/artifacts) e
   page d'installation.
 - **Publier de partout :** glisser-déposer dans le tableau de bord, la [CLI](docs/cli.md),
   l'[API REST](docs/api.md) et le [serveur MCP](docs/mcp.md) intégré.
-- **Contrôle d'accès :** un compte administrateur, des clés d'API révocables à portée limitée
+- **Contrôle d'accès :** des comptes administrateur et membre, des clés d'API révocables à portée limitée
   (`read`, `publish`, `full`), des artefacts privés ouverts par des liens signés que l'on peut
   renouveler, des artefacts protégés par mot de passe, des slugs impossibles à deviner et `noindex`
   partout.
