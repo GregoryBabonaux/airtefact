@@ -204,6 +204,7 @@ test('logout signs out only that account', async (t) => {
   t.after(() => srv.stop());
   const a = await login(srv, ADMIN);
   const m = await login(srv, MEMBER);
+  const secretBefore = (await storedAuth(srv)).adminSecret;
 
   assert.equal((await asSession(srv, m, 'POST', '/api/auth/logout')).status, 200);
   assert.equal((await asSession(srv, m, 'GET', '/api/artifacts')).status, 401, 'the member cookie outlived logout');
@@ -213,6 +214,7 @@ test('logout signs out only that account', async (t) => {
   const before = await storedAuth(srv);
   assert.equal(before.users.find((u) => u.username === MEMBER.username).sessionEpoch, 1);
   assert.equal(before.users.find((u) => u.username === ADMIN.username).sessionEpoch, 0);
+  assert.equal(before.adminSecret, secretBefore, 'logout rotated adminSecret');
 
   // Signing back in works.
   const again = await login(srv, MEMBER);
@@ -265,4 +267,52 @@ test('a password change stores the new hash and only the new password signs in',
     });
   assert.equal((await attempt(ADMIN.password)).status, 401);
   assert.equal((await attempt('csrf-admin-new-password')).status, 200);
+});
+
+test('member can log in', async (t) => {
+  const srv = await startWithMember();
+  t.after(() => srv.stop());
+  const res = await fetch(`${srv.base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(MEMBER),
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.role, 'member');
+  assert.equal(body.username, MEMBER.username);
+  assert.ok(body.csrf);
+});
+
+test('unknown username and wrong password both 401', async (t) => {
+  const srv = await startWithMember();
+  t.after(() => srv.stop());
+  const attempt = (username, password) => fetch(`${srv.base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const unknown = await attempt('nobody-here', 'whatever-password');
+  const wrong = await attempt(MEMBER.username, 'not-the-password');
+  assert.equal(unknown.status, 401);
+  assert.equal(wrong.status, 401);
+  assert.deepEqual(await unknown.json(), { error: 'invalid credentials' });
+  assert.deepEqual(await wrong.json(), { error: 'invalid credentials' });
+});
+
+test('session reports username and role', async (t) => {
+  const srv = await startWithMember();
+  t.after(() => srv.stop());
+  const anon = await (await fetch(`${srv.base}/api/auth/session`)).json();
+  assert.equal(anon.authenticated, false);
+  assert.equal('username' in anon, false);
+  assert.equal('role' in anon, false);
+
+  for (const [who, role] of [[MEMBER, 'member'], [ADMIN, 'admin']]) {
+    const s = await login(srv, who);
+    const body = await (await asSession(srv, s, 'GET', '/api/auth/session')).json();
+    assert.equal(body.authenticated, true);
+    assert.equal(body.username, who.username);
+    assert.equal(body.role, role);
+  }
 });

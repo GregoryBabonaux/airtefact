@@ -2664,7 +2664,13 @@ const unlockLimiter = createRateLimiter({ windowMs: 60 * 60 * 1000, max: 10 });
 
 // Drives the dashboard's first-run vs login screen. Unauthenticated by design.
 app.get('/api/auth/session', (req, res) => {
-  res.json({ authenticated: !!sessionPrincipal(req), needsSetup: auth.users.length === 0 });
+  const principal = sessionPrincipal(req);
+  res.json({
+    authenticated: !!principal,
+    needsSetup: auth.users.length === 0,
+    // Only for a live session: an anonymous caller learns nothing about who the accounts are.
+    ...(principal ? { username: principal.username, role: principal.role } : {}),
+  });
 });
 
 // One-time admin creation: allowed only while no account exists.
@@ -2691,7 +2697,7 @@ app.post('/api/auth/setup', async (req, res, next) => {
     // Whoever reaches an instance with no admin yet claims it. Log it so a takeover during
     // that window is visible in the same stream as the login and unlock events.
     logAuth('setup', { ip: clientIp(req), username, outcome: 'ok' });
-    res.status(201).json({ username, csrf });
+    res.status(201).json({ username, role: admin.role, csrf });
   } catch (err) {
     next(err);
   }
@@ -2718,7 +2724,7 @@ app.post('/api/auth/login', async (req, res, next) => {
       throw new ApiError(401, 'invalid credentials');
     }
     const csrf = await issueSession(res, user);
-    res.json({ username, csrf });
+    res.json({ username: user.username, role: user.role, csrf });
   } catch (err) {
     next(err);
   }
@@ -2788,7 +2794,10 @@ app.post('/api/auth/password', requireSession, async (req, res, next) => {
       bumpEpoch(a, username);
     });
     // update() refreshed the cache, so this record carries the bumped epoch.
-    const csrf = await issueSession(res, findUser(username));
+    const fresh = findUser(username);
+    // Another replica can delete the account between the write above and this read.
+    if (!fresh) throw new ApiError(409, 'account no longer exists');
+    const csrf = await issueSession(res, fresh);
     res.json({ ok: true, csrf });
   } catch (err) {
     next(err);
