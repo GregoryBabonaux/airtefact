@@ -2,7 +2,7 @@
 // that need to hit routes. Lives outside the test/*.test.js glob so `npm test` does not run it as
 // a test file of its own.
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,8 +24,15 @@ function freePort() {
 
 export const TEST_KEY = 'test-bootstrap-key-0123456789';
 
-export async function startServer(env = {}) {
+// `auth` is an auth.json record written into the data directory before the server boots, for a
+// test that needs accounts the setup screen cannot make (a member, a legacy single-admin file).
+// The local backend keeps it at DATA_DIR/artifacts/auth.json. See helpers/accounts.js.
+export async function startServer(env = {}, { auth } = {}) {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'artifacts-test-'));
+  if (auth !== undefined) {
+    await mkdir(path.join(dataDir, 'artifacts'), { recursive: true });
+    await writeFile(path.join(dataDir, 'artifacts', 'auth.json'), JSON.stringify(auth, null, 2));
+  }
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['server.js'], {

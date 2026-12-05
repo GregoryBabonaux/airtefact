@@ -18,6 +18,7 @@ import {
   AdminSeedError,
   AuthFileError,
   SCOPES,
+  bumpEpoch,
   SESSION_COOKIE,
   hashPassword,
   verifyPassword,
@@ -121,13 +122,14 @@ const nanoid = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 10);
 // Global frame settings and markdown render defaults. See lib/config.js.
 const config = await createConfigStore(storage);
 
-// The single admin account, the managed API keys, and the two HMAC secrets. See
+// The dashboard accounts, the managed API keys, and the two HMAC secrets. See
 // lib/auth.js. Every name below is used by the auth routes, the key routes, and the
 // serve-path visibility gate further down this file.
 const {
   auth,
   DECOY_ADMIN,
   update,
+  findUser,
   ensureSessionSecret,
   issueSession,
   sessionPrincipal,
@@ -2651,7 +2653,7 @@ app.put('/api/config', requireAuth('full'), async (req, res, next) => {
 });
 
 // ---------------------------------------------------------------------------
-// Auth — admin session (dashboard) + managed API keys (CLI / MCP)
+// Auth — dashboard account sessions + managed API keys (CLI / MCP)
 // ---------------------------------------------------------------------------
 
 // 10 failed logins / 15 min per client IP; 10 failed unlocks / hour per IP+slug.
@@ -2685,7 +2687,7 @@ app.post('/api/auth/setup', async (req, res, next) => {
       a.users.push(admin);
     });
     await ensureSessionSecret();
-    const csrf = await issueSession(res, username);
+    const csrf = await issueSession(res, admin);
     // Whoever reaches an instance with no admin yet claims it. Log it so a takeover during
     // that window is visible in the same stream as the login and unlock events.
     logAuth('setup', { ip: clientIp(req), username, outcome: 'ok' });
@@ -2705,16 +2707,17 @@ app.post('/api/auth/login', async (req, res, next) => {
       return res.status(429).json({ error: 'too many attempts, try again later' });
     }
     const { username, password } = req.body || {};
-    // Hash against the decoy when the username does not match, so a wrong username and a
-    // wrong password cost the same. `matched` still decides the outcome.
-    const matched = !!auth.admin && auth.admin.username === username;
-    const ok = await verifyPassword(password, matched ? auth.admin : DECOY_ADMIN);
-    if (!matched || !ok) {
+    // Hash against the decoy when no account has that name, so a wrong username and a wrong
+    // password cost the same. `user` still decides the outcome. The lookup is exact, so login
+    // stays case-sensitive.
+    const user = findUser(username);
+    const ok = await verifyPassword(password, user || DECOY_ADMIN);
+    if (!user || !ok) {
       loginLimiter.fail(ip);
       logAuth('login', { ip, username: typeof username === 'string' ? username : null, outcome: 'fail' });
       throw new ApiError(401, 'invalid credentials');
     }
-    const csrf = await issueSession(res, username);
+    const csrf = await issueSession(res, user);
     res.json({ username, csrf });
   } catch (err) {
     next(err);
@@ -2725,32 +2728,32 @@ app.post('/api/auth/logout', async (req, res, next) => {
   try {
     // Clearing the cookie only tells one browser to forget it. The token is a signed payload
     // with a 30 day expiry and no server-side record, so every copy taken off a shared machine,
-    // a backup or a proxy log stays an admin credential until it lapses. Rotating adminSecret
-    // is the same eviction the password route does, and this account is single-admin, so
-    // signing every device out is the whole set of sessions the operator has.
+    // a backup or a proxy log stays a credential until it lapses. Bumping the account's session
+    // epoch is the same eviction the password route does: it refuses every cookie this account
+    // holds, on every device, and leaves the other accounts signed in. adminSecret is not
+    // rotated, since that would sign every account out.
     //
-    // Clear the cookie before the rotation, not after. The rotation is a storage write and it
-    // can fail; ordering it first would mean a read-only volume or an unreadable auth.json
-    // answered 500 with no Set-Cookie at all, so the browser kept a live admin cookie while
-    // the dashboard showed the sign-in screen. Clearing first degrades a failed logout to
-    // exactly what logout did before this route rotated anything.
+    // Clear the cookie before the bump, not after. The bump is a storage write and it can fail;
+    // ordering it first would mean a read-only volume or an unreadable auth.json answered 500
+    // with no Set-Cookie at all, so the browser kept a live cookie while the dashboard showed
+    // the sign-in screen. Clearing first degrades a failed logout to exactly what logout did
+    // before this route revoked anything.
     res.clearCookie(SESSION_COOKIE, { path: '/' });
 
-    // Only a caller already holding a live session triggers the rotation. An anonymous POST
-    // still answers 200 and writes nothing, so the route cannot be used to sign the operator
-    // out, and a browser whose cookie already lapsed keeps getting the answer it expects.
-    // The CSRF token is required here as on every other session route, so a page on the
-    // dashboard's origin cannot sign every device out. Without it this answers like an
-    // anonymous call: the cookie is cleared and nothing is rotated.
+    // Only a caller already holding a live session triggers the bump. An anonymous POST still
+    // answers 200 and writes nothing, so the route cannot be used to sign anyone out, and a
+    // browser whose cookie already lapsed keeps getting the answer it expects. The CSRF token is
+    // required here as on every other session route, so a page on the dashboard's origin cannot
+    // sign an account out everywhere. Without it this answers like an anonymous call: the cookie
+    // is cleared and nothing is revoked.
     const principal = sessionPrincipal(req, { csrf: true });
     if (principal) {
-      const rotated = crypto.randomBytes(32).toString('hex');
       await update((a) => {
-        a.adminSecret = rotated;
+        bumpEpoch(a, principal.username);
       });
-      // One line for the one action that signs every device out at once. Without it an
-      // operator asking why their phone dropped its session has nothing to read.
-      logAuth('logout', { ip: clientIp(req), outcome: 'sessions revoked' });
+      // One line for the one action that signs every device of an account out at once. Without
+      // it a user asking why their phone dropped its session has nothing to read.
+      logAuth('logout', { ip: clientIp(req), username: principal.username, outcome: 'sessions revoked' });
     }
     res.json({ ok: true });
   } catch (err) {
@@ -2763,14 +2766,17 @@ app.post('/api/auth/password', requireSession, async (req, res, next) => {
     const { currentPassword, newPassword } = req.body || {};
     validatePassword(newPassword);
     const hashed = await hashPassword(newPassword);
-    // Changing the password is how an admin responds to a suspected stolen cookie, so it
-    // has to actually evict one. Rotating adminSecret invalidates every admin session,
-    // then the caller gets a fresh cookie so the browser they are sitting at stays signed
-    // in. Capability links keep working — those are signed with sessionSecret.
-    const rotated = crypto.randomBytes(32).toString('hex');
+    // Changing the password is how a user responds to a suspected stolen cookie, so it has to
+    // actually evict one. Bumping the caller's session epoch refuses every session this account
+    // holds, then the caller gets a fresh cookie so the browser they are sitting at stays signed
+    // in. Other accounts stay signed in: adminSecret is not rotated. Capability links keep
+    // working — those are signed with sessionSecret.
+    const { username } = req.principal;
     await update(async (a) => {
-      const account = a.users.find((u) => u.username === a.admin?.username);
-      if (!account) throw new ApiError(409, 'no admin account');
+      // The account is the session's own, looked up by name in the stored record. It can be
+      // gone if another replica deleted it after this process's cache resolved the session.
+      const account = a.users.find((u) => u?.username === username);
+      if (!account) throw new ApiError(409, 'account no longer exists');
       // The current password is checked against the stored record, not this process's cached
       // copy. On a fleet the cache can be a password change old, and accepting a superseded
       // password here would let it set a new one.
@@ -2779,9 +2785,10 @@ app.post('/api/auth/password', requireSession, async (req, res, next) => {
       }
       // The `admin` mirror follows from `users` when update() writes the record.
       Object.assign(account, hashed);
-      a.adminSecret = rotated;
+      bumpEpoch(a, username);
     });
-    const csrf = await issueSession(res, auth.admin.username);
+    // update() refreshed the cache, so this record carries the bumped epoch.
+    const csrf = await issueSession(res, findUser(username));
     res.json({ ok: true, csrf });
   } catch (err) {
     next(err);

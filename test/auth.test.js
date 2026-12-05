@@ -6,12 +6,15 @@ import {
   createAuthStore,
   AdminSeedError,
   AuthFileError,
+  bumpEpoch,
   capTtlDays,
   hashKey,
   keyExpired,
+  MEMBER_SCOPES,
   publicKey,
   readCookie,
   ROLES,
+  SCOPES,
   SESSION_COOKIE,
   signSession,
   userExistsCI,
@@ -460,7 +463,7 @@ test('a session inside its window resolves and one past it does not', async () =
   const { store, secret } = await sessionStore();
 
   const res = fakeRes();
-  await store.issueSession(res, 'ci-admin');
+  await store.issueSession(res, store.findUser('ci-admin'));
   const live = store.sessionPrincipal(sessionReq(res.cookies[SESSION_COOKIE]));
   assert.equal(live?.admin, true);
   assert.equal(live?.session, true);
@@ -473,14 +476,14 @@ test('a session inside its window resolves and one past it does not', async () =
 });
 
 // T2.1.22. Logout used to clear the browser cookie and nothing else, so a captured copy of the
-// token stayed good for the rest of its 30 day window. Rotating adminSecret is the eviction the
-// password route already does; this proves the rotation alone refuses a live cookie, which
-// is the part the logout route relies on.
+// token stayed good for the rest of its 30 day window. Logout and the password route now bump
+// the caller's session epoch instead (tested below); rotating adminSecret remains the way to
+// refuse every account's sessions at once, and this proves the rotation alone does that.
 test('rotating adminSecret refuses a session issued before the rotation', async () => {
   const { store } = await sessionStore();
 
   const res = fakeRes();
-  await store.issueSession(res, 'ci-admin');
+  await store.issueSession(res, store.findUser('ci-admin'));
   const token = res.cookies[SESSION_COOKIE];
   assert.equal(store.sessionPrincipal(sessionReq(token))?.admin, true);
 
@@ -492,7 +495,7 @@ test('rotating adminSecret refuses a session issued before the rotation', async 
 
   // The next login still works, so the rotation evicts sessions rather than the account.
   const fresh = fakeRes();
-  await store.issueSession(fresh, 'ci-admin');
+  await store.issueSession(fresh, store.findUser('ci-admin'));
   assert.equal(store.sessionPrincipal(sessionReq(fresh.cookies[SESSION_COOKIE]))?.admin, true);
 });
 
@@ -828,4 +831,120 @@ test('findUser is exact and userExistsCI ignores case', async () => {
   assert.equal(store.findUser('greg'), null);
   assert.equal(userExistsCI(store.auth.users, 'gREG'), true);
   assert.equal(userExistsCI(store.auth.users, 'other'), false);
+});
+
+// A file whose `users` is an empty array but which still carries a legacy `admin` (a hand edit,
+// or a writer that knew the new field but not its contents) must not read as a fresh instance:
+// that shows the setup screen and hands the instance to whoever asks first.
+test('an empty users list falls back to the legacy admin', async () => {
+  const store = await createAuthStore(
+    stubStorage({ version: 2, users: [], admin: { username: 'greg', salt: 's0', passwordHash: 'h0' }, keys: [] }),
+    STORE_OPTS,
+  );
+  assert.equal(store.auth.users.length, 1);
+  assert.equal(store.auth.users[0].username, 'greg');
+  assert.equal(store.auth.users[0].role, 'admin');
+  assert.equal(store.auth.users[0].sessionEpoch, 0);
+});
+
+test('findUser skips null entries in users', async () => {
+  const store = await createAuthStore(
+    stubStorage({
+      version: 2,
+      users: [null, { username: 'greg', role: 'admin', salt: 's0', passwordHash: 'h0', sessionEpoch: 0 }],
+      keys: [],
+    }),
+    STORE_OPTS,
+  );
+  assert.equal(store.findUser('greg').username, 'greg');
+  assert.equal(store.findUser('nobody'), null);
+  assert.equal(store.findUser(undefined), null);
+});
+
+// Per-account session epochs: a session cookie carries the epoch its account had when it was
+// issued, and bumping that account's epoch refuses it without touching anyone else's.
+async function twoAccountStore() {
+  const user = (username, role) => ({ username, role, salt: 's', passwordHash: 'h', sessionEpoch: 0, createdAt: null });
+  return createAuthStore(
+    stubStorage({
+      version: 2,
+      users: [user('ci-admin', 'admin'), user('ci-member', 'member')],
+      adminSecret: 'a'.repeat(64),
+      keys: [],
+    }),
+    STORE_OPTS,
+  );
+}
+
+async function cookieFor(store, username) {
+  const res = fakeRes();
+  await store.issueSession(res, store.findUser(username));
+  return res.cookies[SESSION_COOKIE];
+}
+
+test('a session principal carries the role, the username and the role scopes', async () => {
+  const store = await twoAccountStore();
+  assert.deepEqual(MEMBER_SCOPES, ['publish']);
+
+  const admin = store.sessionPrincipal(sessionReq(await cookieFor(store, 'ci-admin')));
+  assert.deepEqual(admin, { admin: true, role: 'admin', username: 'ci-admin', scopes: SCOPES, session: true });
+
+  const member = store.sessionPrincipal(sessionReq(await cookieFor(store, 'ci-member')));
+  assert.deepEqual(member, { admin: false, role: 'member', username: 'ci-member', scopes: ['publish'], session: true });
+});
+
+test('bumping one account epoch refuses only that account sessions', async () => {
+  const store = await twoAccountStore();
+  const adminCookie = await cookieFor(store, 'ci-admin');
+  const memberCookie = await cookieFor(store, 'ci-member');
+
+  await store.update((a) => {
+    bumpEpoch(a, 'ci-member');
+  });
+  assert.equal(store.findUser('ci-member').sessionEpoch, 1);
+  assert.equal(store.findUser('ci-admin').sessionEpoch, 0);
+
+  assert.equal(store.sessionPrincipal(sessionReq(memberCookie)), null);
+  assert.equal(store.sessionPrincipal(sessionReq(adminCookie))?.username, 'ci-admin');
+  // A cookie issued after the bump carries the new epoch and resolves.
+  assert.equal(store.sessionPrincipal(sessionReq(await cookieFor(store, 'ci-member')))?.username, 'ci-member');
+});
+
+test('a cookie without ep counts as epoch 0 and no further', async () => {
+  const store = await twoAccountStore();
+  const secret = store.auth.adminSecret;
+  const legacy = signSession({ sub: 'ci-admin', exp: Date.now() + 60_000 }, secret);
+  assert.equal(store.sessionPrincipal(sessionReq(legacy))?.username, 'ci-admin');
+
+  await store.update((a) => {
+    bumpEpoch(a, 'ci-admin');
+  });
+  assert.equal(store.sessionPrincipal(sessionReq(legacy)), null);
+});
+
+test('a session for an account with an unknown role is refused', async () => {
+  const store = await twoAccountStore();
+  const cookie = await cookieFor(store, 'ci-member');
+  await store.update((a) => {
+    a.users.find((u) => u.username === 'ci-member').role = 'owner';
+  });
+  assert.equal(store.sessionPrincipal(sessionReq(cookie)), null);
+});
+
+// requireAdmin takes a session only from an admin. A member session is a real caller, so it
+// gets 403 rather than 401.
+test('requireAdmin answers 403 to a member session', async () => {
+  const store = await twoAccountStore();
+  const guard = (cookie) => {
+    const csrf = store.sessionCsrf(sessionReq(cookie));
+    const req = { headers: { cookie: `${SESSION_COOKIE}=${encodeURIComponent(cookie)}`, 'x-artifacts-csrf': csrf } };
+    const res = fakeRes();
+    let nexted = false;
+    store.requireAdmin(req, res, () => {
+      nexted = true;
+    });
+    return { code: res.out.code, nexted };
+  };
+  assert.deepEqual(guard(await cookieFor(store, 'ci-member')), { code: 403, nexted: false });
+  assert.deepEqual(guard(await cookieFor(store, 'ci-admin')), { code: null, nexted: true });
 });
