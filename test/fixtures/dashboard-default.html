@@ -1195,6 +1195,7 @@
     $('whoami').title = ME.username ? 'Signed in as ' + ME.username + ' (' + ME.role + ')' : '';
     $('accountsSection').hidden = !isAdmin();
     $('settingsReadOnly').hidden = isAdmin();
+    if (!d) $('userList').innerHTML = '';
   }
 
   function showApp() {
@@ -1209,6 +1210,7 @@
     $('lockSub').textContent = SETUP ? 'Create the admin account' : 'Sign in';
     $('lockSubmit').textContent = SETUP ? 'Create account' : 'Sign in';
     $('lockPass').setAttribute('autocomplete', SETUP ? 'new-password' : 'current-password');
+    setAccount(null);
     $('lockUser').value = '';
     $('lockPass').value = '';
     $('lockError').textContent = '';
@@ -1252,7 +1254,7 @@
   $('lockSubmit').addEventListener('click', submitAuth);
   $('lockUser').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('lockPass').focus(); });
   $('lockPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAuth(); });
-  // Signing out revokes every admin session on this instance, not only this browser, so it
+  // Signing out revokes every session of this account on this instance, not only this browser, so it
   // gets the same confirm the other wide-reach action gets (Rotate link, below). The old
   // handler also showed the lock screen whether or not the server agreed: the revocation is a
   // storage write now, and a failed one used to leave the operator looking at a sign-in screen
@@ -3374,7 +3376,7 @@
     reset.addEventListener('click', async () => {
       const password = await dialog({
         title: 'New password for “' + u.username + '”',
-        body: 'At least 8 characters. Every session ' + u.username + ' has open ends now; pass the new password on yourself.',
+        body: 'At least 8 characters. ' + u.username + ' will be signed out of every open session; pass the new password on yourself.',
         input: true, password: true, confirmText: 'Reset password',
       });
       if (password === null) return;

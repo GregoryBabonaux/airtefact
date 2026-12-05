@@ -18,6 +18,7 @@ import {
   AdminSeedError,
   AuthFileError,
   SCOPES,
+  ROLES,
   bumpEpoch,
   SESSION_COOKIE,
   hashPassword,
@@ -1779,7 +1780,7 @@ const jsonCredential = express.json({ limit: '16kb' });
 const jsonSmall = express.json({ limit: BIG_BODY_BYTES });
 app.use((req, res, next) => {
   const path = req.path.toLowerCase();
-  const credential = path.startsWith('/api/auth/') ||
+  const credential = path.startsWith('/api/auth/') || path.startsWith('/api/users') ||
     (path.startsWith('/a/') && path.endsWith('/unlock'));
   if (credential) return jsonCredential(req, res, next);
   return (req.smallBody ? jsonSmall : jsonPublish)(req, res, next);
@@ -2721,7 +2722,9 @@ app.post('/api/auth/login', async (req, res, next) => {
     // stays case-sensitive.
     const user = findUser(username);
     const ok = await verifyPassword(password, user || DECOY_ADMIN);
-    if (!user || !ok) {
+    // A role outside ROLES (hand-edited file) would get a cookie that 401s everywhere, so it is
+    // refused here the same way as a wrong password.
+    if (!user || !ok || !ROLES.includes(user.role)) {
       loginLimiter.fail(ip);
       logAuth('login', { ip, username: typeof username === 'string' ? username : null, outcome: 'fail' });
       throw new ApiError(401, 'invalid credentials');

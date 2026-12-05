@@ -67,6 +67,28 @@ test('assertKeepsAnAdmin and assertNotSelf', () => {
   assert.doesNotThrow(() => assertNotSelf({ admin: true, keyId: null }, 'a'));
 });
 
+test('password length is capped at 1024 characters', async (t) => {
+  const srv = await boot(t, [ADMIN, ALICE]);
+  const long = await srv.api('POST', '/api/users', { username: 'toolong', password: 'x'.repeat(1025), role: 'member' });
+  assert.equal(long.status, 400);
+  assert.equal((await long.json()).error, 'password must be at most 1024 characters');
+  const patch = await srv.api('PATCH', `/api/users/${ALICE.username}`, { password: 'x'.repeat(1025) });
+  assert.equal(patch.status, 400);
+  const ok = await srv.api('POST', '/api/users', { username: 'justfits', password: 'x'.repeat(1024), role: 'member' });
+  assert.equal(ok.status, 201);
+  const ok2 = await srv.api('PATCH', `/api/users/${ALICE.username}`, { password: 'y'.repeat(1024) });
+  assert.equal(ok2.status, 200);
+});
+
+test('login refuses an account whose role is not known', async (t) => {
+  const odd = { username: 'oddrole', password: 'oddrole-password', role: 'superuser' };
+  const srv = await boot(t, [ADMIN, odd]);
+  const res = await rawLogin(srv, odd);
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'invalid credentials');
+  assert.equal(res.headers.get('set-cookie'), null);
+});
+
 test('admin creates a member who can then log in', async (t) => {
   const srv = await boot(t, [ADMIN]);
   const admin = await login(srv, ADMIN);
