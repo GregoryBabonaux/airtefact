@@ -26,7 +26,7 @@ ARTIFACTS_ADMIN_PASSWORD=<a strong password>
 Both routes enforce the same two rules:
 
 - Username: 3 to 32 characters from `a-z`, `A-Z`, `0-9`, `.`, `_` and `-`.
-- Password: at least 8 characters.
+- Password: 8 to 1024 characters.
 
 The setup screen answers 400 on a value that breaks either rule. The env seed refuses to start
 and prints which rule failed:
@@ -69,7 +69,9 @@ Errors: `400` for an invalid role, username or password, `404 no such account`,
 `409 at least one admin is required` (demoting or deleting the last admin) and
 `409 you cannot delete your own account`. Usernames are unique case-insensitively, but login is
 case-sensitive: sign in with the name exactly as it was created. The username and password rules are
-the ones listed under [First-run setup](#first-run-setup).
+the ones listed under [First-run setup](#first-run-setup). On more than one replica, deleting,
+demoting or resetting an account does not reach the other replicas at once: see
+[running multiple replicas](deploy.md#running-multiple-replicas).
 
 ### Rolling back
 
@@ -80,6 +82,10 @@ the file and the first admin can sign in. Two things go wrong on that version:
 - It ignores per-account session epochs, so cookies revoked by an earlier logout or password change
   become valid again until they expire. After a rollback, sign out once. On the old version that
   rotates the session secret and revokes them all.
+
+The same applies during a rolling deploy with mixed versions: any write from a replica that still
+runs the old version, even a key's `lastUsedAt` stamp, drops `users`. Members are lost and the admin
+returns to epoch 0, so revoked cookies revive. Upgrade every replica before creating accounts.
 
 ## Scopes
 
@@ -153,7 +159,7 @@ auth.json failed to load: not valid JSON (Unexpected end of JSON input). Refusin
 
 It stops because the alternative is worse. Loading a blank record on a parse failure would drop
 the admin account, both signing secrets and every managed key, and the next write would overwrite
-the file for good. `POST /api/auth/setup` is unauthenticated and allowed whenever no admin exists,
+the file for good. `POST /api/auth/setup` is unauthenticated and allowed whenever no account exists,
 so a blank record also lets the next visitor claim the instance. A truncated file is exactly what
 a crash partway through a write leaves behind, so this is a real state, not a hypothetical.
 

@@ -69,7 +69,7 @@ Only `s3` and `postgres` can back a fleet. `local` and `sqlite` are single-host,
 
 Do two things before the replicas start: set `ARTIFACTS_ADMIN_USERNAME` and `ARTIFACTS_ADMIN_PASSWORD` on every one of them, and make sure both HMAC secrets already exist in `auth.json`. Skip either and the fleet breaks a different way.
 
-The env seed closes the setup screen. An instance with no admin serves an unauthenticated one-time `POST /api/auth/setup` that hands whoever calls it a full-scope admin session. Each replica decides that from its own memory, so a replica that has not seen an admin will accept a second setup and overwrite the account that already exists. Seeding from env makes every replica answer `409`.
+The env seed closes the setup screen. An instance with no account serves an unauthenticated one-time `POST /api/auth/setup` that hands whoever calls it a full-scope admin session. Each replica decides that from its own memory, so a replica that has not seen an account will accept a second setup and overwrite the account that already exists. Seeding from env makes every replica answer `409`.
 
 The secrets have to pre-exist because a replica reads `auth.json` once at boot and never sees a secret written after it started. Log in on replica A before replica B has ever seen `adminSecret`, and B answers `401` to that cookie until it restarts. The env seed does not help here: it writes the account with both secrets still `null`.
 
@@ -97,11 +97,12 @@ The change itself is safe to make on a live fleet: it sticks. What it does not d
 
 Writes merge. Every write reloads `auth.json`, applies the one change to what the backend holds, and writes that back, so a replica that has been up since before your change no longer reverts it. Up to and including v1.3.1 it did: each replica held the whole record from boot and wrote all of it back on any change of its own, and an ordinary authenticated read was enough to trigger one, because a key's `lastUsedAt` goes through the same path. The reload and the write are still two steps and no backend here offers compare-and-set, so two replicas writing inside that window can still lose one of the changes. The window is now one request rather than the lifetime of a process.
 
-Reads are still per-process, and that is the part to plan around. A replica serves from the copy it holds in memory, and it replaces that copy only when it writes to `auth.json` itself: every write reloads the stored record first, so the write pulls in whatever anyone else changed. A managed-key request counts, because refreshing that key's `lastUsedAt` is a write, though at most one per key every 5 minutes. The bootstrap key and an admin session cookie do not write, so a replica that only serves those never catches up on its own. Until it does:
+Reads are still per-process, and that is the part to plan around. A replica serves from the copy it holds in memory, and it replaces that copy only when it writes to `auth.json` itself: every write reloads the stored record first, so the write pulls in whatever anyone else changed. A managed-key request counts, because refreshing that key's `lastUsedAt` is a write, though at most one per key every 5 minutes. The bootstrap key and a dashboard session cookie do not write, so a replica that only serves those never catches up on its own. Until it does:
 
 - A managed key minted on one replica answers `401` everywhere else. A key you revoke or disable on one replica keeps working everywhere else.
-- A password change rotates `adminSecret` only on the replica that served it. A stolen session cookie stays valid, with full admin scope, on every other replica for the rest of its 30-day life, and the old password still logs in there while the new one is refused. A password change on a live fleet revokes nothing by itself.
-- A logout rotates `adminSecret` the same way and carries the same limit. The cookie the operator just signed out of stays valid, with full admin scope, on every other replica for the rest of its 30-day life.
+- A password change or a logout bumps the account's session epoch in the stored `auth.json`. A replica that has not reloaded keeps accepting the old epoch until it next writes or restarts, so a stolen session cookie stays valid there for the rest of its 30-day life, and the old password still logs in there while the new one is refused. A password change on a live fleet revokes nothing by itself.
+- A logout carries the same limit. The cookie the operator just signed out of stays valid on every replica that has not reloaded.
+- Deleting, demoting or resetting an account takes effect on the other replicas only once they reload. Until then a deleted member keeps their sessions and can still log in with their password there (login looks the account up in the cached `users`), a demoted admin keeps admin rights there, a reset does not cut sessions there, and a newly created account gets `401` there.
 
 So when you are responding to a suspected leak, restart every replica after the change rather than waiting for one to catch up. When you are doing routine key housekeeping, you can leave the fleet up and let the restart happen whenever you next deploy.
 
@@ -330,7 +331,7 @@ body parser does not look at those either. Three rules decide whether a request 
 - That `Content-Length` has to declare 256 kB or more. A chunked body declares no length and
   never counts; the parser is what bounds it, by stopping at 256 kB.
 - The caller has to be below `publish` scope. No credential at all counts, and so does a `read`
-  key. A key that may publish, and an admin session, never spend the budget, so one visitor
+  key. A key that may publish, and any dashboard session, never spend the budget, so one visitor
   behind cloudflared cannot lock the operator out of publishing.
 
 Over the budget is a `429` with `Retry-After`. Every counting request counts, not only the ones
